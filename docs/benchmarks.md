@@ -7,8 +7,8 @@ whatever the size of the file?
 private memory on Windows and 71 MB on Linux. A 2 GB file needs 47 MB on Linux;
 that size has not been measured on Windows.
 
-The CI job named `memory` repeats the measure on both systems for every change,
-up to 100 MB, and fails above 200 MB.
+The CI job named `measures` repeats this on both systems for every change, up to
+100 MB, and fails if private or displayed memory goes above 200 MB.
 
 ## Results
 
@@ -29,28 +29,29 @@ Forge, version 20261227.
 | 5000 | 33 | 435 | 325 | 77 | 77 |
 | 5000 | 100 | 445 | 915 | 55 | 144 |
 
-### Linux (Intel Xeon at 2.10 GHz)
+### Linux (Intel Xeon at 2.80 GHz)
 
 | Rules | File (MB) | Load (ms) | Scan (ms) | Private (MB) | Displayed (MB) |
 |---:|---:|---:|---:|---:|---:|
-| 497 | 1 | 60 | 6 | 7 | 26 |
-| 497 | 33 | 60 | 238 | 39 | 58 |
-| 497 | 100 | 60 | 699 | 7 | 125 |
-| 497 | 2000 | 57 | 14023 | 7 | 2025 |
-| 1994 | 1 | 336 | 10 | 20 | 35 |
-| 1994 | 33 | 217 | 320 | 49 | 68 |
-| 1994 | 100 | 217 | 981 | 20 | 135 |
-| 1994 | 2000 | 229 | 19992 | 20 | 2035 |
-| 5000 | 1 | 605 | 10 | 47 | 62 |
-| 5000 | 33 | 640 | 405 | 71 | 89 |
-| 5000 | 100 | 602 | 1272 | 47 | 157 |
-| 5000 | 2000 | 613 | 25387 | 47 | 2057 |
+| 497 | 1 | 84 | 12 | 7 | 27 |
+| 497 | 33 | 87 | 418 | 39 | 57 |
+| 497 | 100 | 133 | 1944 | 7 | 28 |
+| 497 | 2000 | 121 | 27323 | 7 | 29 |
+| 1994 | 1 | 612 | 16 | 20 | 35 |
+| 1994 | 33 | 454 | 638 | 49 | 67 |
+| 1994 | 100 | 406 | 1956 | 20 | 38 |
+| 1994 | 2000 | 397 | 38568 | 19 | 38 |
+| 5000 | 1 | 1093 | 20 | 47 | 63 |
+| 5000 | 33 | 998 | 756 | 71 | 90 |
+| 5000 | 100 | 1113 | 2622 | 47 | 63 |
+| 5000 | 2000 | 1024 | 61217 | 47 | 63 |
 
 How to read the tables:
 
 - **Private** is the real cost: memory that the system cannot take back.
-- **Displayed** is what a task manager shows. It includes the pages of the
-  scanned file, which the system drops as soon as another program needs room.
+- **Displayed** is what a task manager can show. It includes the parts of the
+  scanned file that are in memory. They are given back 50 times per second, so a
+  2 GB file does not show more than a 1 MB one. Before that, it showed 2,057 MB.
 - **Scan** includes the SHA-256 of the file.
 - 33 MB is the worst case: files up to 32 MiB are copied into memory, bigger ones
   are mapped.
@@ -63,7 +64,6 @@ These were measured with a prototype that is not in this repository.
 
 | Question | Result | Decision |
 |---|---|---|
-| Can the displayed memory be limited too? | Yes. Releasing the mapped pages every 100 ms brings a 2 GB scan with 5,091 rules from 1969 MB down to 85 MB, in the same time. | Do it in the worker process, milestone 1. |
 | Can rules load faster? | Yes. With native code in the package, 5,091 rules load in 32 ms instead of 617 ms. | Only once packages are signed (milestone 2): such a package can run code. |
 | What does compiling cost? | 4.6 s and 165 MB for 5,091 rules. | Ship the default rules already compiled. |
 | Does a hostile file change anything? | A 101 MB file made of the text of the rules matches 304 of them, with 40 MB of private memory and in 1.1 s. | Nothing to do. |
