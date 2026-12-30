@@ -1,0 +1,12 @@
+Malyx
+Copyright 2026 Mael Meriguet
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Versions up to 3.0.0, written in Python, were published under the MIT License
+and remain available under it.
+
+Malyx uses YARA-X (https://github.com/VirusTotal/yara-x), licensed under the
+BSD 3-Clause License, and other libraries listed in Cargo.lock.
+
+No third-party detection rule is included in this repository.

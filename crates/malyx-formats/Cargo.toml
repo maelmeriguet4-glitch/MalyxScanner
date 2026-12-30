@@ -1,0 +1,16 @@
+[package]
+name = "malyx-formats"
+description = "Content-based file type detection for Malyx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+file-format.workspace = true
+malyx-core.workspace = true

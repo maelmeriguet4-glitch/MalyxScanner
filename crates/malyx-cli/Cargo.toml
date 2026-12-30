@@ -1,0 +1,29 @@
+[package]
+name = "malyx-cli"
+description = "Command line interface of the Malyx scanner"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "malyx"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+malyx-core.workspace = true
+malyx-rules.workspace = true
+malyx-worker.workspace = true
+serde_json.workspace = true
+walkdir.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
