@@ -63,7 +63,12 @@ jobs:
             https://github.com/YARAHQ/yara-forge/releases/download/20261227/yara-forge-rules-core.zip
           echo "9c94e3ef2c8308a09574737f51d1a8bb372d52424cb8b9f34a97f57a02b6b72c  bench-data/core.zip" \
             | sha256sum --check
-          unzip -q -j bench-data/core.zip -d bench-data
+          # Windows runners have no unzip.
+          if command -v unzip; then
+            unzip -q -j bench-data/core.zip -d bench-data
+          else
+            7z e -y -obench-data bench-data/core.zip
+          fi
       - name: Measure
         run: |
           echo "### Memory on ${{ matrix.os }}" >> "$GITHUB_STEP_SUMMARY"
