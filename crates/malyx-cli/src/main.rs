@@ -1,0 +1,199 @@
+//! `malyx`, the command line scanner.
+
+#![forbid(unsafe_code)]
+
+mod output;
+mod sarif;
+
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Duration;
+
+use anyhow::Context;
+use clap::{Parser, Subcommand};
+use malyx_core::{Coverage, Gap, Report, Verdict};
+use malyx_rules::RuleSource;
+use malyx_worker::Scanner;
+use walkdir::WalkDir;
+
+use output::{Format, Output, Summary};
+
+/// Exit codes, also documented in the README.
+const NOTHING_FOUND: u8 = 0;
+const MALICIOUS: u8 = 1;
+const USAGE_OR_SETUP_ERROR: u8 = 2;
+const NEEDS_REVIEW: u8 = 3;
+const INCOMPLETE: u8 = 4;
+
+/// Argument that turns this program into the isolated analysis process.
+const WORKER: &str = "worker";
+
+#[derive(Parser)]
+#[command(
+    name = "malyx",
+    version,
+    about = "Scans files and explains its verdicts"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Scan files, or every file inside folders.
+    ///
+    /// Exit code: 0 no threat found, 1 malicious, 2 usage or setup error,
+    /// 3 needs review, 4 incomplete analysis. The most serious one wins.
+    #[command(verbatim_doc_comment)]
+    Scan(ScanArgs),
+    /// Check that the process that opens files really is isolated.
+    ///
+    /// It tries to read a file, create a file, use the network, start a program
+    /// and take too much memory. Everything must be refused.
+    SelfTest,
+    /// The analysis process, started by the other commands.
+    #[command(name = WORKER, hide = true)]
+    Worker,
+}
+
+#[derive(clap::Args)]
+struct ScanArgs {
+    /// Files or folders. Links found inside folders are not followed.
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
+
+    /// Use the .yar files of this folder instead of the built-in rules.
+    #[arg(long, value_name = "FOLDER")]
+    rules: Option<PathBuf>,
+
+    /// Print one JSON object per line instead of text.
+    #[arg(long)]
+    json: bool,
+
+    /// Print a SARIF 2.1.0 document, which GitHub and code editors understand.
+    #[arg(long, conflicts_with_all = ["json", "all"])]
+    sarif: bool,
+
+    /// Also list the files of folders in which nothing was found.
+    #[arg(long)]
+    all: bool,
+
+    /// Time allowed for the rules on each file, in seconds.
+    #[arg(long, value_name = "SECONDS", default_value_t = 120,
+          value_parser = clap::value_parser!(u64).range(1..=86_400))]
+    timeout: u64,
+}
+
+fn main() -> ExitCode {
+    let result = match Cli::parse().command {
+        Command::Scan(args) => scan(&args).map(|summary| exit_code(&summary)),
+        Command::SelfTest => self_test(),
+        Command::Worker => malyx_worker::serve()
+            .map(|()| NOTHING_FOUND)
+            .map_err(Into::into),
+    };
+    match result {
+        Ok(code) => ExitCode::from(code),
+        Err(error) => {
+            eprintln!("malyx: {error:#}");
+            ExitCode::from(USAGE_OR_SETUP_ERROR)
+        }
+    }
+}
+
+fn start(rules: RuleSource, limit: Duration) -> anyhow::Result<Scanner> {
+    let program = std::env::current_exe().context("this program cannot find itself")?;
+    Ok(Scanner::start(program, WORKER, rules, limit)?)
+}
+
+fn self_test() -> anyhow::Result<u8> {
+    let mut scanner = start(RuleSource::Builtin, Duration::from_secs(1))?;
+    let attempts = scanner
+        .test_isolation()
+        .context("the test could not be done")?;
+    output::self_test(&mut io::stdout().lock(), scanner.isolation(), attempts)?;
+    Ok(if attempts.all_refused() {
+        NOTHING_FOUND
+    } else {
+        USAGE_OR_SETUP_ERROR
+    })
+}
+
+fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
+    let rules = match &args.rules {
+        Some(folder) => {
+            RuleSource::from_folder(folder).context("the detection rules could not be loaded")?
+        }
+        None => RuleSource::Builtin,
+    };
+    let mut scanner = start(rules, Duration::from_secs(args.timeout))?;
+
+    let format = if args.sarif {
+        Format::Sarif
+    } else if args.json {
+        Format::Json
+    } else {
+        Format::Text
+    };
+    let mut output = Output::new(io::stdout().lock(), format);
+    let mut summary = Summary::new(
+        scanner.rule_count(),
+        args.rules.is_none(),
+        scanner.isolation().clone(),
+    );
+
+    for root in &args.paths {
+        for entry in WalkDir::new(root).sort_by_file_name() {
+            let (report, given) = match entry {
+                Ok(entry) if entry.file_type().is_dir() => continue,
+                Ok(entry) if entry.path_is_symlink() && entry.depth() > 0 => {
+                    summary.links_not_followed += 1;
+                    continue;
+                }
+                Ok(entry) => (scanner.scan(entry.path()), entry.depth() == 0),
+                Err(error) => (unreadable(root, error, scanner.rule_count()), true),
+            };
+            summary.add(report.verdict());
+            if args.json || args.all || given || report.verdict() != Verdict::NoThreatFound {
+                output.report(&report)?;
+            }
+        }
+    }
+    output.summary(&summary)?.flush()?;
+    Ok(summary)
+}
+
+/// A folder or file that could not even be listed still gets a report.
+fn unreadable(root: &Path, error: walkdir::Error, rules: usize) -> Report {
+    let path = error.path().unwrap_or(root).to_owned();
+    let reason = error
+        .io_error()
+        .map_or_else(|| error.to_string(), ToString::to_string);
+    let coverage = Coverage::new(0, 0, rules, vec![Gap::Unreadable { reason }]);
+    Report::new(path, None, None, vec![], coverage)
+}
+
+fn exit_code(summary: &Summary) -> u8 {
+    if summary.malicious > 0 {
+        MALICIOUS
+    } else if summary.needs_review > 0 {
+        NEEDS_REVIEW
+    } else if summary.incomplete > 0 {
+        INCOMPLETE
+    } else {
+        NOTHING_FOUND
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arguments_are_consistent() {
+        use clap::CommandFactory;
+        Cli::command().debug_assert();
+    }
+}

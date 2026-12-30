@@ -1,0 +1,18 @@
+[package]
+name = "malyx-core"
+description = "Verdict, evidence and coverage types of the Malyx scanner"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

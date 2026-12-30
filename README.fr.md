@@ -1,0 +1,101 @@
+<p align="center"><img src="assets/logo.png" width="140" alt="Logo de Malyx"></p>
+
+<h1 align="center">Malyx</h1>
+
+<p align="center"><b>Un analyseur de fichiers léger et open source, qui explique ses verdicts.</b><br>
+<a href="README.md">English</a></p>
+
+> [!WARNING]
+> **N'utilisez pas la version 3.0.0 ni les précédentes.** La 3.0.0 publiée ne contient
+> aucune règle de détection, déclare sains des fichiers qu'elle n'a pas pu lire, et peut
+> annoncer une mise en quarantaine alors que le fichier est toujours là. Le projet est
+> réécrit en Rust et les versions Python ne seront pas corrigées
+> ([liste complète, en anglais](docs/regressions.md)).
+
+> [!IMPORTANT]
+> **Ceci est un premier aperçu. Il ne protège pas votre ordinateur.** Ses 15 règles
+> reconnaissent trois familles de malwares et quelques comportements suspects, loin des
+> millions que connaît un antivirus. Gardez Microsoft Defender ou votre antivirus
+> habituel.
+
+## Ce qui le distingue
+
+La plupart des analyseurs répondent « sain » ou donnent un score. Malyx dit ce qu'il a
+trouvé **et ce qu'il n'a pas pu regarder**. Le programme s'affiche en anglais pour
+l'instant :
+
+| Verdict affiché | Sens |
+|---|---|
+| `MALICIOUS` | Malveillant : au moins une preuve |
+| `NEEDS REVIEW` | À vérifier : des indices, mais aucune preuve |
+| `INCOMPLETE` | Analyse incomplète : une partie n'a pas été lue, et la raison est donnée |
+| `NO THREAT FOUND` | Aucune menace trouvée, et tout a été analysé |
+
+- **Pas de preuve, pas d'accusation.** « Malveillant » exige une preuve testée. Des
+  indices, même nombreux, vous demandent seulement de regarder. Aucune fausse alerte sur
+  242 925 fichiers de Windows, de Linux et d'outils courants.
+- **Jamais « sain ».** Si quelque chose a été sauté, la réponse est « incomplet ».
+- **Isolé.** Un fichier piégé pourrait attaquer l'analyseur lui-même. Les fichiers sont
+  donc ouverts par un processus à part, qui ne peut ni lire vos autres fichiers, ni
+  utiliser le réseau, ni lancer de programme. `malyx self-test` le vérifie sur votre ordinateur.
+- **Léger.** Jamais plus de 90 Mo de mémoire dans nos tests avec 5 000 règles, sous
+  Windows et Linux ([mesures et méthode](docs/benchmarks.md)).
+- **Privé.** Tout se passe sur votre ordinateur, et rien n'est jamais envoyé.
+
+## Essayer
+
+Il n'y a pas encore de téléchargement. Avec [Rust](https://rustup.rs) installé :
+
+```bash
+git clone https://github.com/maelmeriguet4-glitch/MalyxScanner
+```
+
+```bash
+cd MalyxScanner
+```
+
+```bash
+cargo run --release --bin malyx -- scan CHEMIN
+```
+
+Sous Windows, la réponse dit aussi qui a signé un programme, et s'il a été modifié
+depuis.
+
+| Option | Effet |
+|---|---|
+| `--rules DOSSIER` | Utiliser vos règles YARA. Elles donnent des indices, jamais des preuves |
+| `--json` | Un objet JSON par ligne |
+| `--sarif` | Un document SARIF, pour GitHub et les éditeurs de code |
+| `--all` | Lister aussi les fichiers de dossiers où rien n'a été trouvé |
+| `--timeout SECONDES` | Temps accordé aux règles pour chaque fichier (120 par défaut) |
+
+| Code de sortie | Sens |
+|---:|---|
+| 0 | Aucune menace trouvée |
+| 1 | Malveillant |
+| 2 | Commande incorrecte, règles impossibles à charger, ou isolation qui ne marche pas |
+| 3 | À vérifier |
+| 4 | Analyse incomplète |
+
+## Feuille de route
+
+| Palier | Contenu | État |
+|---|---|---|
+| 0 | Nouvelle base, verdicts honnêtes, mémoire mesurée | Fait |
+| 1 | 4.0 alpha : premières règles, analyse isolée, signatures Windows | Fait |
+| 2 | 4.0 bêta : archives, Office, PDF, scripts, mises à jour signées | Prochain |
+| 3 | 4.0 : application, dossiers surveillés, quarantaine | |
+| 4 | 5.0 : blocage avant exécution, sans pilote noyau | |
+| 5 | 6.0 : antivirus complet, si le projet réunit assez de mainteneurs | |
+
+Jusqu'au palier 5, Malyx complète votre antivirus, il ne le remplace pas.
+
+## Participer
+
+- [Contribuer](CONTRIBUTING.md) : une règle, c'est un fichier et deux tests
+- [Architecture](docs/architecture.md)
+- [Signaler une faille](SECURITY.md)
+
+Ces documents sont en anglais, mais les tickets en français sont les bienvenus.
+
+Sous licence [Apache 2.0](LICENSE). Les versions jusqu'à la 3.0.0 restent sous licence MIT.

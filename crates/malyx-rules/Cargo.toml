@@ -1,0 +1,27 @@
+[package]
+name = "malyx-rules"
+description = "YARA-X rule loading and matching for Malyx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+malyx-core.workspace = true
+miniz_oxide.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+yara-x.workspace = true
+
+[build-dependencies]
+miniz_oxide.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

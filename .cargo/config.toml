@@ -1,0 +1,7 @@
+[alias]
+xtask = "run --release --quiet --package xtask --"
+
+# Windows programs hold the C library instead of looking for it on the computer:
+# the isolated process can only read the files of Windows itself.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

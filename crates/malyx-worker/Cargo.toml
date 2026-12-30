@@ -1,0 +1,24 @@
+[package]
+name = "malyx-worker"
+description = "Scan pipeline of Malyx: analyses files in an isolated process"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+malyx-core.workspace = true
+malyx-formats.workspace = true
+malyx-rules.workspace = true
+malyx-sys.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
