@@ -7,7 +7,7 @@ use zip::read::Config;
 use zip::unstable::read::ZipIterable;
 use zip::{SUPPORTED_COMPRESSION_METHODS, ZipReadOptions};
 
-use super::{Budget, Visitor, damaged, deliver};
+use super::{Budget, FILES, Visitor, damaged, deliver};
 
 const FILE_HEADER: &[u8] = b"PK\x03\x04";
 const END: &[u8] = b"PK\x05\x06";
@@ -34,21 +34,25 @@ pub(super) fn open(bytes: &[u8], sure: bool, budget: &Budget, visitor: &mut dyn 
     // several are glued together. Attackers use it to hide the others.
     let mut rest = bytes;
     let mut opened = false;
+    let mut complete = true;
     while !rest.is_empty() && budget.exhausted().is_none() {
         let mut archive = match ZipIterable::try_new(Cursor::new(rest), Config::default()) {
             Ok(archive) => archive,
             Err(error) => {
-                if (sure && !opened) || (opened && has_unlisted_file(rest, 0, &[])) {
+                let hidden = || opened && complete && has_unlisted_file(rest, 0, vec![]);
+                if (sure && !opened) || hidden() {
                     visitor.gap(None, damaged(error));
                 }
                 break;
             }
         };
         opened = true;
-        let (first, listed) = read_entries(rest, &mut archive, budget, visitor);
+        let list = read_entries(rest, &mut archive, budget, visitor);
         // An empty archive is only made of its end.
-        let start = first.or_else(|| end(rest)).unwrap_or(0).min(rest.len() - 1);
-        if has_unlisted_file(rest, start, &listed) {
+        let start = list.places.iter().map(|place| place.start).min();
+        let start = start.or_else(|| end(rest)).unwrap_or(0).min(rest.len() - 1);
+        complete &= list.complete;
+        if complete && has_unlisted_file(rest, start, list.places) {
             let reason = "it holds a file that is not in its list".to_owned();
             visitor.gap(None, Gap::Damaged { reason });
         }
@@ -56,20 +60,29 @@ pub(super) fn open(bytes: &[u8], sure: bool, budget: &Budget, visitor: &mut dyn 
     }
 }
 
-/// Returns where the first file starts, and the places used by all of them.
+/// The files that an archive announces.
+struct List {
+    /// Every file could be read from the list.
+    complete: bool,
+    /// Bytes used by each file.
+    places: Vec<Range<usize>>,
+}
+
 fn read_entries(
     bytes: &[u8],
     archive: &mut ZipIterable<Cursor<&[u8]>>,
     budget: &Budget,
     visitor: &mut dyn Visitor,
-) -> (Option<usize>, Vec<Range<usize>>) {
-    let mut first = None;
-    let mut listed = Vec::new();
+) -> List {
+    let mut list = List {
+        complete: false,
+        places: Vec::new(),
+    };
     let entries = match archive.files() {
         Ok(entries) => entries,
         Err(error) => {
             visitor.gap(None, damaged(error));
-            return (first, listed);
+            return list;
         }
     };
     for entry in entries {
@@ -77,13 +90,18 @@ fn read_entries(
             Ok(entry) => entry,
             Err(error) => {
                 visitor.gap(None, damaged(error));
-                break;
+                return list;
             }
         };
-        if let Some(place) = place(bytes, entry.header_start(), entry.compressed_size()) {
-            first = Some(first.map_or(place.start, |first: usize| first.min(place.start)));
-            listed.push(place);
+        if budget.exhausted().is_some() {
+            return list;
         }
+        if list.places.len() == FILES as usize {
+            visitor.gap(None, Gap::TooMuchContent);
+            return list;
+        }
+        list.places
+            .extend(place(bytes, entry.header_start(), entry.compressed_size()));
         let name = match entry.name() {
             Ok(name) => name.into_owned(),
             Err(_) => String::from_utf8_lossy(entry.name_raw()).into_owned(),
@@ -105,13 +123,14 @@ fn read_entries(
         match entry.with_reader(&mut reader, ZipReadOptions::default()) {
             Ok(mut file) => {
                 if !deliver(&name, &mut file, Some(size), budget, visitor) {
-                    break;
+                    return list;
                 }
             }
             Err(error) => visitor.gap(Some(&name), damaged(error)),
         }
     }
-    (first, listed)
+    list.complete = true;
+    list
 }
 
 /// Bytes used by a file: its header, its name and its content.
@@ -128,8 +147,7 @@ fn place(bytes: &[u8], header: u64, size: u64) -> Option<Range<usize>> {
 
 /// Looks for the header of a file outside the places in `listed`. Programs
 /// that repair archives, and some others, would extract that file.
-fn has_unlisted_file(bytes: &[u8], from: usize, listed: &[Range<usize>]) -> bool {
-    let mut listed = listed.to_vec();
+fn has_unlisted_file(bytes: &[u8], from: usize, mut listed: Vec<Range<usize>>) -> bool {
     listed.sort_unstable_by_key(|place| place.start);
     listed.push(bytes.len()..bytes.len());
     let mut start = from;

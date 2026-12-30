@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::io::{self, BufReader, Read};
 
 use bzip2::read::MultiBzDecoder;
@@ -11,6 +12,11 @@ use super::{Budget, CHUNK, Container, Visitor, damaged, deliver};
 
 /// Size of the headers of a TAR, and of the blocks that follow.
 const BLOCK: usize = 512;
+
+/// Long names and other details about a file are stored before it, and the `tar`
+/// library keeps them in memory whatever their size. No system accepts names of
+/// more than a few kilobytes.
+const NAMES: usize = 1024 * 1024;
 
 /// Biggest memory that the decoder of a Zstandard file may ask for. The format
 /// recommends that every program accepts 8 MB. Only the strongest setting of
@@ -39,7 +45,12 @@ pub(super) fn open_tar(bytes: &[u8], budget: &Budget, visitor: &mut dyn Visitor)
 }
 
 fn read_tar(reader: impl Read, budget: &Budget, visitor: &mut dyn Visitor) {
-    let mut archive = tar::Archive::new(Metered { reader, budget });
+    let names = Cell::new(NAMES);
+    let mut archive = tar::Archive::new(Metered {
+        reader,
+        budget,
+        names: &names,
+    });
     // Several archives can follow each other. Most programs only read the
     // first one, but the others must not stay hidden.
     archive.set_ignore_zeros(true);
@@ -58,14 +69,22 @@ fn read_tar(reader: impl Read, budget: &Budget, visitor: &mut dyn Visitor) {
             }
         };
         let kind = entry.header().entry_type();
-        if kind.is_dir() || kind.is_symlink() || kind.is_hard_link() || entry.size() == 0 {
+        let size = entry.size();
+        if kind.is_dir() || kind.is_symlink() || kind.is_hard_link() || size == 0 {
             continue;
         }
         let name = String::from_utf8_lossy(&entry.path_bytes()).into_owned();
-        let size = entry.size();
-        if !deliver(&name, &mut entry, Some(size), budget, visitor) {
+        names.set(usize::MAX);
+        let going_on = deliver(&name, &mut entry, Some(size), budget, visitor);
+        // Goes to the end of the file, even if it was too big for the memory.
+        let end = io::copy(&mut entry, &mut io::sink());
+        if !going_on || budget.exhausted().is_some() {
             return;
         }
+        if let Err(error) = end {
+            return visitor.gap(None, damaged(error));
+        }
+        names.set(NAMES);
     }
 }
 
@@ -158,6 +177,8 @@ fn read_compressed(
 struct Metered<'b, R> {
     reader: R,
     budget: &'b Budget,
+    /// Bytes that the names before the next file can still use.
+    names: &'b Cell<usize>,
 }
 
 impl<R: Read> Read for Metered<'_, R> {
@@ -167,6 +188,13 @@ impl<R: Read> Read for Metered<'_, R> {
         }
         let count = self.reader.read(buffer)?;
         self.budget.spend(count);
+        // Headers are read one by one, and names with a bigger buffer.
+        if buffer.len() > BLOCK {
+            let Some(left) = self.names.get().checked_sub(count) else {
+                return Err(io::Error::other("a name is too long"));
+            };
+            self.names.set(left);
+        }
         Ok(count)
     }
 }

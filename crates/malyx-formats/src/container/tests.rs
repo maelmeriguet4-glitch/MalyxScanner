@@ -7,6 +7,8 @@ use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
 
 use super::*;
 
+const END: &[u8] = b"PK\x05\x06";
+
 const LIMIT: Duration = Duration::from_secs(60);
 
 /// Everything that was found, in order.
@@ -404,6 +406,74 @@ fn only_the_real_size_is_booked() {
     }
     assert_eq!(check.1, 4);
     assert_eq!(budget.memory.get(), MEMORY);
+}
+
+#[test]
+fn a_huge_name_is_refused_before_it_fills_the_memory() {
+    for kind in [tar::EntryType::GNULongName, tar::EntryType::XHeader] {
+        let mut builder = tar::Builder::new(vec![]);
+        let mut header = tar::Header::new_gnu();
+        header.set_path("name").unwrap();
+        header.set_entry_type(kind);
+        header.set_size(50_000_000);
+        header.set_cksum();
+        builder
+            .append(&header, &vec![b'a'; 50_000_000][..])
+            .unwrap();
+        let bytes = gz(&builder.into_inner().unwrap());
+
+        let budget = Budget::new(LIMIT);
+        let seen = open_within(&bytes, &budget);
+        assert_eq!((seen.files.len(), damaged_gaps(&seen)), (0, 1));
+        assert!(TOTAL - budget.total.get() < 3_000_000);
+    }
+}
+
+#[test]
+fn a_zip_with_an_endless_list_is_not_read_forever() {
+    // The list is the same line many times, for one encrypted file.
+    let mut zip = stored("a", b"1");
+    let list = memchr::memmem::rfind(&zip, b"PK\x01\x02").unwrap();
+    let end = memchr::memmem::find(&zip, END).unwrap();
+    zip[list + 8] |= 1;
+    let lines = FILES as usize + 10;
+    let content = zip[..list].to_vec();
+    let line = zip[list..end].to_vec();
+    let bytes = [
+        content,
+        line.repeat(lines),
+        zip64_end(list, line.len(), lines),
+        END.to_vec(),
+        [[0; 4], [0xFF; 4], [0xFF; 4], [0xFF; 4]].concat(),
+        vec![0; 2],
+    ]
+    .concat();
+    let mut seen = Seen::default();
+    Container::Zip.open(&bytes, &Budget::new(LIMIT), &mut seen);
+    let (last, others) = seen.gaps.split_last().unwrap();
+    assert_eq!(last, &(None, Gap::TooMuchContent));
+    assert_eq!(others.len(), FILES as usize);
+}
+
+/// The end of a ZIP that holds more than 65,535 files.
+fn zip64_end(list: usize, line: usize, lines: usize) -> Vec<u8> {
+    let long = |number: usize| (number as u64).to_le_bytes();
+    let size = line * lines;
+    [
+        &b"PK\x06\x06"[..],
+        &long(44),
+        &[45, 0, 45, 0],
+        &[0; 8],
+        &long(lines),
+        &long(lines),
+        &long(size),
+        &long(list),
+        b"PK\x06\x07",
+        &[0; 4],
+        &long(list + size),
+        &[1, 0, 0, 0],
+    ]
+    .concat()
 }
 
 #[test]
