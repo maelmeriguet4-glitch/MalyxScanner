@@ -370,6 +370,16 @@ mod tests {
         let analysis = analyse(&document);
         assert_eq!(analysis.evidence[0].id, "malyx/program-in-document");
         assert_eq!(analysis.evidence[0].inside.as_deref(), Some("object 1"));
+
+        let mut page = b"\xE4\x52\x5C\x7B\x8C\xD8\xA7\x4D\xAE\xB1\x53\x78\xD0\x29\x96\xD3".to_vec();
+        page.extend(b"\xE7\x16\xE3\xBD\x65\x26\x11\x45\xA4\xC4\x8D\x4D\x0B\x7A\x9E\xAC");
+        page.extend((program.len() as u64).to_le_bytes());
+        page.extend([0; 12]);
+        page.extend(program);
+        let analysis = analyse(&page);
+        assert_eq!(analysis.evidence[0].id, "malyx/program-in-document");
+        assert_eq!(analysis.gaps, []);
+
         // The same program in an archive is normal.
         assert_eq!(analyse(&zip(&[("tool", program)])).evidence, []);
     }

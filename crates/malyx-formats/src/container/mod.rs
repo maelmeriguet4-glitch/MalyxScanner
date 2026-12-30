@@ -10,6 +10,7 @@
 mod ar;
 mod cfb;
 mod office;
+mod one_note;
 mod pdf;
 mod pdf_filters;
 mod pdf_password;
@@ -168,6 +169,8 @@ pub enum Container {
     Compound,
     /// Text documents, with objects written in hexadecimal.
     Rtf,
+    /// A section of OneNote.
+    OneNote,
     /// PDF documents, with their scripts and attached files.
     Pdf,
     /// A ZIP placed after something else, such as the program that extracts it.
@@ -211,6 +214,7 @@ impl Container {
             (ar::START, Container::Ar),
             (cfb::START, Container::Compound),
             (rtf::START, Container::Rtf),
+            (one_note::START, Container::OneNote),
             (b"\x1F\x8B\x08", Container::Gzip),
             (b"\xFD7zXZ\0", Container::Xz),
             (b"\x28\xB5\x2F\xFD", Container::Zstd),
@@ -241,6 +245,7 @@ impl Container {
             Self::Ar => ar::open(bytes, budget, visitor),
             Self::Compound => cfb::open(bytes, budget, visitor),
             Self::Rtf => rtf::open(bytes, budget, visitor),
+            Self::OneNote => one_note::open(bytes, budget, visitor),
             Self::Pdf => pdf::open(bytes, budget, visitor),
             Self::Tar => stream::open_tar(bytes, budget, visitor),
             Self::Gzip | Self::Bzip2 | Self::Xz | Self::Zstd => {

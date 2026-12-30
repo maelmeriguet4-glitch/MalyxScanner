@@ -515,6 +515,25 @@ impl Visitor for Counter {
 }
 
 #[test]
+fn files_added_to_onenote_pages_are_found() {
+    let file = |content: &[u8], length: u64| {
+        let mark = b"\xE7\x16\xE3\xBD\x65\x26\x11\x45\xA4\xC4\x8D\x4D\x0B\x7A\x9E\xAC";
+        [mark, &length.to_le_bytes()[..], &[0; 12], content].concat()
+    };
+    let start = b"\xE4\x52\x5C\x7B\x8C\xD8\xA7\x4D\xAE\xB1\x53\x78\xD0\x29\x96\xD3";
+    let page = [&start[..], b"text", &file(b"first", 5), &file(b"second", 6)].concat();
+    let seen = open(&page);
+    assert_eq!(seen.gaps, []);
+    assert_eq!(content(&seen, "attached file 1"), b"first");
+    assert_eq!(content(&seen, "attached file 2"), b"second");
+
+    let cut = [&start[..], &file(b"cut", 1000)].concat();
+    let seen = open(&cut);
+    assert_eq!(content(&seen, "attached file 1"), b"cut");
+    assert_eq!(seen.gaps.len(), 1);
+}
+
+#[test]
 fn objects_that_overlap_are_not_read_forever() {
     // Each text is never closed, so it goes until the end.
     let texts = [&b"%PDF-1.7\n"[..], &b"1 0 obj (".repeat(1_000_000)].concat();

@@ -12,7 +12,7 @@
 > and the Python versions will not be fixed ([full list](docs/regressions.md)).
 
 > [!IMPORTANT]
-> **This is an early preview. It does not protect your computer.** Its 15 rules
+> **This is an early preview. It does not protect your computer.** Its 23 rules
 > recognise three malware families and some suspicious behaviours, far from the
 > millions that an antivirus knows. Keep Microsoft Defender or your usual antivirus.
 
@@ -38,12 +38,15 @@ NEEDS REVIEW    Downloads/photo.jpg
 ```
 
 - **No proof, no accusation.** "Malicious" needs a tested proof. Clues alone, however
-  many, only ask you to look. No false alarm in 243,274 files of Windows, Linux and
-  common tools, nor in the million files inside their archives.
+  many, only ask you to look. No false alarm in 259,896 files of Windows, Linux and
+  common tools, nor in the million files inside them.
 - **Never "clean".** If anything was skipped, the answer is "incomplete", and it says
   why.
 - **Looks inside archives.** ZIP, 7z, TAR, gzip, bzip2, XZ, Zstandard and what is based
   on them, also inside each other, and without writing anything to disk.
+- **Looks inside documents.** The macros and attached files of Word, Excel and
+  PowerPoint, the scripts of PDF files, the objects hidden in RTF, and the files added
+  to OneNote pages.
 - **Isolated.** A trapped file could attack the scanner itself. Files are therefore
   opened by a separate process that can read none of your other files, use no network
   and start no program. `malyx self-test` checks it on your computer.
@@ -92,7 +95,7 @@ since.
 |---|---|---|
 | 0 | New foundation, honest verdicts, memory measured | Done |
 | 1 | 4.0 alpha: first rules, isolated scan process, Windows signatures | Done |
-| 2 | 4.0 beta: archives (done), Office, PDF, scripts, signed rule updates | In progress |
+| 2 | 4.0 beta: archives, Office and PDF (done), scripts, signed rule updates | In progress |
 | 3 | 4.0: application, watched folders, quarantine | |
 | 4 | 5.0: blocking before execution, without a kernel driver | |
 | 5 | 6.0: full antivirus, if the project gathers enough maintainers | |

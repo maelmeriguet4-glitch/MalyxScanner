@@ -41,6 +41,10 @@ pub(crate) struct Args {
     #[arg(long, default_value_t = 200)]
     zipped: u64,
 
+    /// Other files to measure.
+    #[arg(long, value_delimiter = ',')]
+    files: Vec<PathBuf>,
+
     /// Fail when the memory, private or displayed, goes over this limit, in
     /// megabytes.
     #[arg(long, default_value_t = 200)]
@@ -83,6 +87,10 @@ pub(crate) fn run(args: &Args) -> anyhow::Result<()> {
         let path = folder.path().join("archive.zip");
         make_zip(&path, args.zipped * MEGABYTE)?;
         files.push((format!("{} in a ZIP", args.zipped), path));
+    }
+    for path in &args.files {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        files.push((name.into_owned(), path.clone()));
     }
 
     println!("| Rules | File (MB) | Load (ms) | Scan (ms) | Private (MB) | Displayed (MB) |");

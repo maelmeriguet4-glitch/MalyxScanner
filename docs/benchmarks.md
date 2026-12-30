@@ -73,12 +73,27 @@ How to read the tables:
 - The scanned files are made of machine code. Each line is a single run, so read
   the times as orders of magnitude.
 
-### Archives built to do harm
+### Documents
 
-Measured on Linux with the 15 built-in rules, on 30 December 2026. None of them stops the
-scan, and all but the last are reported as incomplete.
+With 5,000 rules on Linux, documents need less than the worst archive. The first four are
+made to fill the memory reserved for contents.
 
-| Archive | Size | Time (s) | Memory (MB) |
+| Document | Size (MB) | Private (MB) | Displayed (MB) |
+|---|---:|---:|---:|
+| PDF with an attached file of 200 MB | 31 | 142 | 161 |
+| PDF with 200 MB of compressed objects | 31 | 141 | 161 |
+| PDF with 1 GB of compressed objects | 8 | 144 | 164 |
+| Old Office file whose stream never ends | 30 | 138 | 158 |
+| PDF of 1.8 GB | 1,800 | 65 | 179 |
+| Old Office file of 1.8 GB | 1,814 | 82 | 140 |
+| RTF of 1.8 GB | 1,827 | 47 | 79 |
+
+### Files built to do harm
+
+Measured on Linux with the built-in rules, on 30 December 2026. None of them stops the
+scan. All are reported as incomplete, except the million empty ZIP files.
+
+| File | Size | Time (s) | Memory (MB) |
 |---|---:|---:|---:|
 | ZIP with three files of 3 GB of zeros | 39 MB | 1.6 | 144 |
 | bzip2 inside bzip2, 500 MB of zeros | 564 bytes | 1.8 | 145 |
@@ -86,8 +101,15 @@ scan, and all but the last are reported as incomplete.
 | ZIP that announces 3 million files | 141 MB | 1.5 | 38 |
 | A million empty ZIP files, one after another | 22 MB | 0.6 | 50 |
 
-Besides, 111,000 archives of all formats were damaged at random places. Not one of them
-stopped the analysis process.
+| PDF with seven contents of 1 GB of zeros | 7 MB | 17.7 | 71 |
+| PDF with 1.5 million scripts | 74 MB | 10.4 | 89 |
+| PDF with 8 million objects that overlap | 72 MB | 1.6 | 99 |
+| Word file with 45,000 streams that share the same 20 MB | 26 MB | 20.3 | 81 |
+| Word file with macros that repeat one letter | 16 MB | 20.7 | 64 |
+| RTF with 2 million objects | 76 MB | 10.0 | 39 |
+
+Besides, 111,000 archives and 32,000 documents of all formats were damaged at random
+places. Not one of them stopped the analysis process.
 
 ### What else was learned
 
@@ -98,6 +120,10 @@ These were measured with a prototype that is not in this repository.
 | Can rules load faster? | Yes. With native code in the package, 5,091 rules load in 32 ms instead of 617 ms. | Only once packages are signed (milestone 2): such a package can run code. |
 | What does compiling cost? | 4.6 s and 165 MB for 5,091 rules. | Ship the default rules already compiled. |
 | Does a hostile file change anything? | A 101 MB file made of the text of the rules matches 304 of them, with 40 MB of private memory and in 1.1 s. | Nothing to do. |
+
+The figures above are for rules already compiled, like those of the program. With
+`--rules`, they are compiled first, by the same process: 5,000 rules then need up to
+300 MB.
 
 ### Run it yourself
 
@@ -116,20 +142,30 @@ some of which are not compatible with ours, so they are not included here.
 
 **Question:** does Malyx accuse harmless software?
 
-**Answer: not once in 243,274 files, nor in the 1,054,302 files found inside them.** CI repeats this for every change. It fails if a
-single file is called malicious, or if more than 0.5 % need a review.
+**Answer: not once in 259,896 files, nor in the 1,125,396 files found inside them.** CI repeats
+this for every change, with a smaller set of documents. It fails if a single file is called
+malicious, or if more than 0.5 % need a review.
 
 | 30 December 2026 | Files | Files inside | Malicious | To review | Incomplete |
 |---|---:|---:|---:|---:|---:|
-| Windows: System32, Git, PowerShell, Windows Kits | 43,290 | 517,354 | 0 | 0 | 102 |
-| Linux: `/usr/bin`, `/usr/lib`, `/usr/share`, `/etc` | 199,984 | 536,948 | 0 | 0 | 52 |
+| Windows: System32, Git, PowerShell, Windows Kits | 43,292 | 517,885 | 0 | 0 | 72 |
+| Linux: `/usr/bin`, `/usr/lib`, `/usr/share`, `/etc` | 199,984 | 536,948 | 0 | 0 | 32 |
+| Documents: test files of Apache POI, PDFBox and Tika, and of 29 Python libraries | 16,620 | 70,563 | 0 | 3 | 150 |
+
+The three documents to review do hold a program or a shortcut: the answer is right.
 
 "Incomplete" files are in formats that are not opened yet, or cannot be read. Before
-archives were opened, there were 1,535 and 16,606 of them. On Windows, 11,439
-programs have a valid signature, 1,020 have none, and 6 have one that Windows does not
-trust.
+archives were opened, there were 1,535 of them on Windows and 16,606 on Linux. Many of the
+150 documents were damaged or locked on purpose by the authors of these tests.
 
-This says nothing about how much malware is found. With 15 rules, that is very little.
+On Windows, 11,440 programs have a valid signature, 1,020 have none, and 6 have one that
+Windows does not trust.
+
+This says nothing about how much malware is found. With 23 rules, that is very little.
+
+The macros of 29 real documents were also compared with those that the `oletools` project
+reads: all 332 are identical. The 23,046 contents that `qpdf` reads in 522 PDF files were
+all found as well.
 
 To look for false alarms on your own computer:
 

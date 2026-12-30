@@ -24,7 +24,7 @@ so no other code can forget it.
 | Crate | Role |
 |---|---|
 | `malyx-core` | Verdict, evidence, coverage, report. Reads no file. |
-| `malyx-formats` | Real type of a file, from its bytes. Opens archives. |
+| `malyx-formats` | Real type of a file, from its bytes. Opens archives and documents. |
 | `malyx-rules` | Loads rules and runs YARA-X. Later: signed updates. |
 | `malyx-sys` | Everything asked directly to the system: isolation, file mapping, signatures. The only place where `unsafe` is allowed. |
 | `malyx-worker` | Both sides of a scan: the program that opens files, and the isolated process that looks inside. |
@@ -70,8 +70,8 @@ the user. Windows keeps it, with an empty folder, after the scan.
    parts already read are given back 50 times per second
    ([measures](benchmarks.md)).
 4. The rules are applied to the whole content, with a time limit.
-5. If it is an archive, or if an archive was added at its end, each file inside goes
-   through the same steps, as explained below.
+5. If it is an archive or a document, or if an archive was added at its end, each file
+   inside goes through the same steps, as explained below.
 6. The main program looks at the name, and asks Windows about the signature.
 7. Size and date are compared with the start. If they changed, the analysis is
    incomplete.
@@ -95,6 +95,30 @@ they are inside each other.
   have the same name, and reports a file that is missing from the list.
 - When a password is needed, the names that can be read are still checked.
 
+## What happens inside documents
+
+An attack rarely shows in the document itself: it is compressed, encrypted, or cut in
+pieces. Malyx undoes this before applying the rules. The limits are those of archives.
+
+| Format | What is read |
+|---|---|
+| Old Office (DOC, XLS, PPT), Outlook messages, MSI packages | Every stream, even those that the list no longer shows. Files added to the document, with their name. |
+| Macros, in old and new Office documents | Their source, decompressed. All the macros of a document are read together, because one often calls another. |
+| OneNote | Files added to the pages, without their name. |
+| RTF | Hidden objects and pictures, however they are written. |
+| PDF | Every object, even if it was replaced later. Scripts, attached files, and all other contents except pictures in their own format. |
+
+- A PDF writes the same word in many ways: `/JavaScript` can become `/J#61vaScript`. The
+  rules receive a rewritten version, named `structure`, where each word has one form.
+- A PDF encrypted with an empty password opens without asking anything. Malyx decrypts it
+  as well. If a password is really needed, the document is "incomplete".
+- A macro can keep only its compiled form, which Office still runs, so that nobody can
+  read it. Such a document is "incomplete" too.
+- A program, a script or a shortcut placed in a document is a hint: this is unusual, but
+  some companies do it.
+- Objects that overlap could be read again and again. The work is limited, and going
+  above makes the document "incomplete".
+
 ## Where trust comes from
 
 - **Built-in rules** are part of the program and say whether they are a proof or a
@@ -116,10 +140,13 @@ they are inside each other.
   lie about itself and about the files scanned after it by the same worker.
 - Signatures are read by Windows itself, outside the isolated process. Malyx stays
   offline, so a certificate cancelled recently may still be accepted.
-- PDF, old Office documents, RAR, CAB and disk images are reported as "incomplete",
-  because their content is not opened yet. So are the rare ZIP files that use LZMA or
-  PPMd. The macros of new Office documents are not decoded either, although the files
-  that make up the document are scanned.
+- RAR, CAB and disk images are reported as "incomplete", because their content is not
+  opened yet. So are the rare ZIP files that use LZMA or PPMd, old Excel files with Excel
+  4.0 macros, and PDF files encrypted with a certificate.
+- Scripts are only searched for known texts. One that is written to be unreadable can
+  escape the rules.
+- Office documents saved as a single XML or MHT file are scanned as they are, and
+  nothing says that their macros are not decoded.
 - A file inside an archive is scanned completely up to about 100 MB, and less when the
   archive needs memory for itself.
 - Installers that use their own format instead of ZIP or 7z are scanned as programs

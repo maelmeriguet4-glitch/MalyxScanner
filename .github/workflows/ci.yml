@@ -88,3 +88,21 @@ jobs:
           fi
           echo "### False alarms on ${{ matrix.os }}" >> "$GITHUB_STEP_SUMMARY"
           cargo xtask check-corpus "${folders[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      # The documents that Apache Tika uses for its own tests. Some hold a program
+      # and need a review, which is right.
+      - name: False alarms on documents
+        if: runner.os == 'Linux'
+        run: |
+          mkdir bench-data/documents
+          while read -r sum name; do
+            curl -sSfL --retry 3 -o "bench-data/$name.jar" \
+              "https://repo1.maven.org/maven2/org/apache/tika/$name/2.9.2/$name-2.9.2-tests.jar"
+            echo "$sum  bench-data/$name.jar" | sha256sum --check
+            unzip -q "bench-data/$name.jar" -d "bench-data/documents/$name"
+          done <<'EOF'
+          d32cb7fb1578516ac5701523858d697f32d4c98d8bee09961482649a053305ae tika-parser-microsoft-module
+          7ae440e17173350fc379b0dca83ac19a1f229c933338b2dc17774b835f3d82cd tika-parser-miscoffice-module
+          b87d23d871e87c1fb4147a25beeef38c68a56e4686b69f2ca2dc04e78636cd25 tika-parser-pdf-module
+          EOF
+          echo "### False alarms on documents" >> "$GITHUB_STEP_SUMMARY"
+          cargo xtask check-corpus bench-data/documents | tee -a "$GITHUB_STEP_SUMMARY"

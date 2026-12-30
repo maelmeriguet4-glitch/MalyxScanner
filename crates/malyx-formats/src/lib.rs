@@ -38,9 +38,19 @@ const CONTAINER_MAGIC: &[&[u8]] = &[
 
 /// Reads the beginning of a file, and more when the format needs it.
 pub fn detect<R: Read + Seek>(mut reader: R) -> io::Result<FileType> {
-    let mut magic = Vec::with_capacity(4);
+    let mut magic = Vec::with_capacity(16);
     reader.seek(SeekFrom::Start(0))?;
-    reader.by_ref().take(4).read_to_end(&mut magic)?;
+    reader.by_ref().take(16).read_to_end(&mut magic)?;
+    if Container::at_start(&magic) == Some(Container::OneNote) {
+        // The library does not know this format.
+        return Ok(FileType {
+            name: "Microsoft OneNote".to_owned(),
+            media_type: "application/onenote".to_owned(),
+            extension: "one".to_owned(),
+            executable: false,
+            container: true,
+        });
+    }
 
     reader.seek(SeekFrom::Start(0))?;
     let format = FileFormat::from_reader(&mut reader)?;
@@ -129,13 +139,14 @@ fn is_container(format: FileFormat, magic: &[u8]) -> bool {
     matches!(
         format.kind(),
         Kind::Archive | Kind::Compressed | Kind::Disk | Kind::Ebook | Kind::Package
-    ) || CONTAINER_MAGIC.contains(&magic)
+    ) || CONTAINER_MAGIC.iter().any(|start| magic.starts_with(start))
 }
 
 /// Documents, which have no reason to hold a program.
 pub fn is_document(file_type: &FileType) -> bool {
     const MEDIA_TYPES: &[&str] = &[
         "application/msword",
+        "application/onenote",
         "application/pdf",
         "application/rtf",
         "application/vnd.ms-excel",
