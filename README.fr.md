@@ -33,7 +33,8 @@ l'instant :
 
 - **Pas de preuve, pas d'accusation.** « Malveillant » exige une preuve testée. Des
   indices, même nombreux, vous demandent seulement de regarder. Aucune fausse alerte sur
-  242 925 fichiers de Windows, de Linux et d'outils courants.
+  243 274 fichiers de Windows, de Linux et d'outils courants, ni sur le million de
+  fichiers que contiennent leurs archives.
 - **Jamais « sain ».** Si quelque chose a été sauté, la réponse est « incomplet ».
 - **Regarde dans les archives.** ZIP, 7z, TAR, gzip, bzip2, XZ, Zstandard et les formats
   qui en dérivent, même les unes dans les autres, et sans rien écrire sur le disque.

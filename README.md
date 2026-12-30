@@ -38,8 +38,8 @@ NEEDS REVIEW    Downloads/photo.jpg
 ```
 
 - **No proof, no accusation.** "Malicious" needs a tested proof. Clues alone, however
-  many, only ask you to look. No false alarm in 242,925 files of Windows, Linux and
-  common tools.
+  many, only ask you to look. No false alarm in 243,274 files of Windows, Linux and
+  common tools, nor in the million files inside their archives.
 - **Never "clean".** If anything was skipped, the answer is "incomplete", and it says
   why.
 - **Looks inside archives.** ZIP, 7z, TAR, gzip, bzip2, XZ, Zstandard and what is based

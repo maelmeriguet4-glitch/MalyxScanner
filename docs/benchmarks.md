@@ -5,12 +5,13 @@
 **Question:** can the YARA-X engine stay under 200 MB with thousands of rules,
 whatever the size of the file?
 
-**Answer: yes, with a wide margin.** With 5,000 rules, the worst case is 78 MB on
-Windows and 90 MB on Linux. A 2 GB file needs 63 MB on Linux; that size has not been
-measured on Windows.
+**Answer: yes.** With 5,000 rules, the worst case is 168 MB on Windows and 180 MB on
+Linux, for an archive that fills the memory reserved for it. Other files need at most
+78 MB on Windows and 98 MB on Linux. A 2 GB file needs 67 MB on Linux; that size has not
+been measured on Windows.
 
 The CI job named `measures` repeats this on both systems for every change, up to
-100 MB, and fails if private or displayed memory goes above 200 MB.
+100 MB and with the archive, and fails if private or displayed memory goes above 200 MB.
 
 ### Results
 
@@ -21,32 +22,40 @@ Forge, version 20261227.
 
 | Rules | File (MB) | Load (ms) | Scan (ms) | Private (MB) | Displayed (MB) |
 |---:|---:|---:|---:|---:|---:|
-| 497 | 1 | 53 | 7 | 9 | 20 |
-| 497 | 33 | 53 | 213 | 44 | 52 |
-| 497 | 100 | 52 | 618 | 11 | 44 |
-| 1994 | 1 | 202 | 11 | 22 | 32 |
-| 1994 | 33 | 206 | 308 | 53 | 60 |
-| 1994 | 100 | 211 | 907 | 22 | 57 |
-| 5000 | 1 | 548 | 15 | 55 | 61 |
-| 5000 | 33 | 552 | 394 | 74 | 77 |
-| 5000 | 100 | 550 | 1182 | 55 | 78 |
+| 497 | 1 | 66 | 9 | 9 | 20 |
+| 497 | 33 | 67 | 253 | 44 | 52 |
+| 497 | 100 | 66 | 734 | 12 | 40 |
+| 497 | 200 in a ZIP | 66 | 1361 | 129 | 140 |
+| 1994 | 1 | 255 | 13 | 22 | 32 |
+| 1994 | 33 | 253 | 360 | 53 | 60 |
+| 1994 | 100 | 268 | 1059 | 22 | 54 |
+| 1994 | 200 in a ZIP | 255 | 1894 | 138 | 147 |
+| 5000 | 1 | 694 | 18 | 55 | 61 |
+| 5000 | 33 | 689 | 461 | 74 | 78 |
+| 5000 | 100 | 694 | 1414 | 55 | 72 |
+| 5000 | 200 in a ZIP | 710 | 2476 | 159 | 168 |
 
 #### Linux (Intel Xeon at 2.80 GHz)
 
+The GitHub servers give the same figures, up to 31 MB more for the 100 MB file.
+
 | Rules | File (MB) | Load (ms) | Scan (ms) | Private (MB) | Displayed (MB) |
 |---:|---:|---:|---:|---:|---:|
-| 497 | 1 | 84 | 12 | 7 | 27 |
-| 497 | 33 | 87 | 418 | 39 | 57 |
-| 497 | 100 | 133 | 1944 | 7 | 28 |
-| 497 | 2000 | 121 | 27323 | 7 | 29 |
-| 1994 | 1 | 612 | 16 | 20 | 35 |
-| 1994 | 33 | 454 | 638 | 49 | 67 |
-| 1994 | 100 | 406 | 1956 | 20 | 38 |
-| 1994 | 2000 | 397 | 38568 | 19 | 38 |
-| 5000 | 1 | 1093 | 20 | 47 | 63 |
-| 5000 | 33 | 998 | 756 | 71 | 90 |
-| 5000 | 100 | 1113 | 2622 | 47 | 63 |
-| 5000 | 2000 | 1024 | 61217 | 47 | 63 |
+| 497 | 1 | 84 | 14 | 8 | 26 |
+| 497 | 33 | 81 | 406 | 40 | 59 |
+| 497 | 100 | 74 | 1199 | 7 | 36 |
+| 497 | 2000 | 77 | 25728 | 7 | 35 |
+| 497 | 200 in a ZIP | 92 | 2166 | 124 | 145 |
+| 1994 | 1 | 321 | 14 | 20 | 36 |
+| 1994 | 33 | 333 | 532 | 49 | 68 |
+| 1994 | 100 | 363 | 1708 | 19 | 45 |
+| 1994 | 2000 | 329 | 32935 | 20 | 45 |
+| 1994 | 200 in a ZIP | 313 | 2590 | 134 | 154 |
+| 5000 | 1 | 835 | 18 | 47 | 63 |
+| 5000 | 33 | 844 | 651 | 71 | 90 |
+| 5000 | 100 | 978 | 1934 | 47 | 67 |
+| 5000 | 2000 | 803 | 38820 | 47 | 67 |
+| 5000 | 200 in a ZIP | 851 | 3453 | 156 | 178 |
 
 How to read the tables:
 
@@ -55,12 +64,30 @@ How to read the tables:
   scanned file that are in memory. They are given back 50 times per second, so a
   2 GB file does not show more than a 1 MB one. Before that, it showed 2,057 MB.
 - **Scan** includes the SHA-256 of the file.
-- 33 MB is the worst case: files up to 32 MiB are copied into memory, bigger ones
-  are mapped.
+- **200 in a ZIP** is the worst case: one file bigger than the 112 MiB reserved for the
+  content of archives. It fills them, and the end of the file is not scanned.
+- Without archives, 33 MB is the worst case: files up to 32 MiB are copied into memory,
+  bigger ones are mapped.
 - These figures are those of the process that opens files. The main program adds
   7 MB on Linux.
 - The scanned files are made of machine code. Each line is a single run, so read
   the times as orders of magnitude.
+
+### Archives built to do harm
+
+Measured on Linux with the 15 built-in rules, on 30 December 2026. None of them stops the
+scan, and all but the last are reported as incomplete.
+
+| Archive | Size | Time (s) | Memory (MB) |
+|---|---:|---:|---:|
+| ZIP with three files of 3 GB of zeros | 39 MB | 1.6 | 144 |
+| bzip2 inside bzip2, 500 MB of zeros | 564 bytes | 1.8 | 145 |
+| TAR with a name of 1.5 GB | 7 MB | 0.2 | 35 |
+| ZIP that announces 3 million files | 141 MB | 1.5 | 38 |
+| A million empty ZIP files, one after another | 22 MB | 0.6 | 50 |
+
+Besides, 111,000 archives of all formats were damaged at random places. Not one of them
+stopped the analysis process.
 
 ### What else was learned
 
@@ -89,15 +116,16 @@ some of which are not compatible with ours, so they are not included here.
 
 **Question:** does Malyx accuse harmless software?
 
-**Answer: not once in 242,925 files.** CI repeats this for every change. It fails if a
+**Answer: not once in 243,274 files, nor in the 1,054,302 files found inside them.** CI repeats this for every change. It fails if a
 single file is called malicious, or if more than 0.5 % need a review.
 
-| 30 December 2026 | Files | Malicious | To review | Incomplete |
-|---|---:|---:|---:|---:|
-| Windows: System32, Git, PowerShell, Windows Kits | 43,296 | 0 | 0 | 1,535 |
-| Linux: `/usr/bin`, `/usr/lib`, `/usr/share`, `/etc` | 199,629 | 0 | 0 | 16,606 |
+| 30 December 2026 | Files | Files inside | Malicious | To review | Incomplete |
+|---|---:|---:|---:|---:|---:|
+| Windows: System32, Git, PowerShell, Windows Kits | 43,290 | 517,354 | 0 | 0 | 102 |
+| Linux: `/usr/bin`, `/usr/lib`, `/usr/share`, `/etc` | 199,984 | 536,948 | 0 | 0 | 52 |
 
-"Incomplete" files are mostly archives, which are not opened yet. On Windows, 11,440
+"Incomplete" files are in formats that are not opened yet, or cannot be read. Before
+archives were opened, there were 1,535 and 16,606 of them. On Windows, 11,439
 programs have a valid signature, 1,020 have none, and 6 have one that Windows does not
 trust.
 
