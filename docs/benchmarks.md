@@ -3,14 +3,33 @@
 **Question:** can the YARA-X engine stay under 200 MB with thousands of rules,
 whatever the size of the file?
 
-**Answer on Linux: yes, with a wide margin.** With 5,000 rules, Malyx needs
-47 MB of private memory for a 2 GB file, and 71 MB in the worst case.
-Windows has not been measured yet: the CI job named `memory` does it.
+**Answer: yes, with a wide margin.** With 5,000 rules, the worst case is 77 MB of
+private memory on Windows and 71 MB on Linux. A 2 GB file needs 47 MB on Linux;
+that size has not been measured on Windows.
+
+The CI job named `memory` repeats the measure on both systems for every change,
+up to 100 MB, and fails above 200 MB.
 
 ## Results
 
-Measured on 30 December 2026: Linux, Intel Xeon at 2.10 GHz, YARA-X 1.25.0, with
-the "core" package of YARA Forge, version 20261227.
+Measured on 30 December 2026 with YARA-X 1.25.0 and the "core" package of YARA
+Forge, version 20261227.
+
+### Windows (GitHub Actions, `windows-latest`)
+
+| Rules | File (MB) | Load (ms) | Scan (ms) | Private (MB) | Displayed (MB) |
+|---:|---:|---:|---:|---:|---:|
+| 497 | 1 | 49 | 7 | 9 | 20 |
+| 497 | 33 | 43 | 217 | 48 | 52 |
+| 497 | 100 | 45 | 674 | 15 | 119 |
+| 1994 | 1 | 162 | 11 | 23 | 33 |
+| 1994 | 33 | 186 | 269 | 57 | 60 |
+| 1994 | 100 | 179 | 708 | 24 | 127 |
+| 5000 | 1 | 431 | 14 | 55 | 61 |
+| 5000 | 33 | 435 | 325 | 77 | 77 |
+| 5000 | 100 | 445 | 915 | 55 | 144 |
+
+### Linux (Intel Xeon at 2.10 GHz)
 
 | Rules | File (MB) | Load (ms) | Scan (ms) | Private (MB) | Displayed (MB) |
 |---:|---:|---:|---:|---:|---:|
@@ -26,6 +45,8 @@ the "core" package of YARA Forge, version 20261227.
 | 5000 | 33 | 640 | 405 | 71 | 89 |
 | 5000 | 100 | 602 | 1272 | 47 | 157 |
 | 5000 | 2000 | 613 | 25387 | 47 | 2057 |
+
+How to read the tables:
 
 - **Private** is the real cost: memory that the system cannot take back.
 - **Displayed** is what a task manager shows. It includes the pages of the

@@ -33,8 +33,8 @@ l'instant :
 - **Pas de preuve, pas d'accusation.** « Malveillant » exige une preuve testée. Des
   indices, même nombreux, vous demandent seulement de regarder.
 - **Jamais « sain ».** Si quelque chose a été sauté, la réponse est « incomplet ».
-- **Léger.** 47 Mo de mémoire pour analyser un fichier de 2 Go avec 5 000 règles, sous
-  Linux ([mesures et méthode](docs/benchmarks.md)).
+- **Léger.** Jamais plus de 77 Mo de mémoire privée dans nos tests avec 5 000 règles, sous
+  Windows et Linux ([mesures et méthode](docs/benchmarks.md)).
 - **Privé.** Tout se passe sur votre ordinateur. Le programme ne contient aucun code
   réseau.
 
@@ -73,7 +73,7 @@ cargo run --release --bin malyx -- scan CHEMIN
 
 | Palier | Contenu | État |
 |---|---|---|
-| 0 | Nouvelle base, verdicts honnêtes, mémoire mesurée | Presque fini : reste la mémoire sous Windows |
+| 0 | Nouvelle base, verdicts honnêtes, mémoire mesurée | Fait |
 | 1 | 4.0 alpha : vraies règles, analyse isolée, signatures Windows | Prochain |
 | 2 | 4.0 bêta : archives, Office, PDF, scripts, mises à jour signées | |
 | 3 | 4.0 : application, dossiers surveillés, quarantaine | |

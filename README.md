@@ -40,8 +40,8 @@ INCOMPLETE      Downloads/rg.zip
   many, only ask you to look.
 - **Never "clean".** If anything was skipped, the answer is "incomplete", and it says
   why.
-- **Light.** 47 MB of memory to scan a 2 GB file with 5,000 rules, on Linux
-  ([measures and method](docs/benchmarks.md)).
+- **Light.** Never more than 77 MB of private memory in our tests with 5,000 rules, on
+  Windows and Linux ([measures and method](docs/benchmarks.md)).
 - **Private.** Everything happens on your computer. There is no network code.
 
 ## Try it
@@ -79,7 +79,7 @@ cargo run --release --bin malyx -- scan PATH
 
 | Milestone | Content | State |
 |---|---|---|
-| 0 | New foundation, honest verdicts, memory measured | Almost done: Windows memory still to be measured |
+| 0 | New foundation, honest verdicts, memory measured | Done |
 | 1 | 4.0 alpha: real rules, isolated scan process, Windows signatures | Next |
 | 2 | 4.0 beta: archives, Office, PDF, scripts, signed rule updates | |
 | 3 | 4.0: application, watched folders, quarantine | |
