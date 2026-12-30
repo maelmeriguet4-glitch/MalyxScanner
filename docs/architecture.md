@@ -24,7 +24,7 @@ so no other code can forget it.
 | Crate | Role |
 |---|---|
 | `malyx-core` | Verdict, evidence, coverage, report. Reads no file. |
-| `malyx-formats` | Real type of a file, from its bytes. Later: opening containers. |
+| `malyx-formats` | Real type of a file, from its bytes. Opens archives. |
 | `malyx-rules` | Loads rules and runs YARA-X. Later: signed updates. |
 | `malyx-sys` | Everything asked directly to the system: isolation, file mapping, signatures. The only place where `unsafe` is allowed. |
 | `malyx-worker` | Both sides of a scan: the program that opens files, and the isolated process that looks inside. |
@@ -70,9 +70,30 @@ the user. Windows keeps it, with an empty folder, after the scan.
    parts already read are given back 50 times per second
    ([measures](benchmarks.md)).
 4. The rules are applied to the whole content, with a time limit.
-5. The main program looks at the name, and asks Windows about the signature.
-6. Size and date are compared with the start. If they changed, the analysis is
+5. If it is an archive, or if an archive was added at its end, each file inside goes
+   through the same steps, as explained below.
+6. The main program looks at the name, and asks Windows about the signature.
+7. Size and date are compared with the start. If they changed, the analysis is
    incomplete.
+
+## What happens inside archives
+
+ZIP and the formats based on it (new Office documents, OpenDocument, JAR, APK), 7z, TAR,
+gzip, bzip2, XZ, Zstandard, Debian packages and static libraries are opened, also when
+they are inside each other.
+
+- Everything happens in the isolated process and in memory. Nothing is written to disk,
+  so an archive cannot place a file anywhere.
+- Archives can be tiny and hold gigabytes. For one scanned file, whatever its levels:
+  112 MiB of memory, 4 GiB of content, 500,000 files, 8 levels, and the time limit of
+  the file. A limit that is reached makes the scan "incomplete".
+- A file that does not fit in the memory left is scanned partly, and said so. So is
+  what comes before a damage.
+- The answer tells where something was found: `backup.zip/docs/invoice.exe`.
+- Programs do not all read a ZIP in the same way, and attackers use it to hide files.
+  Malyx opens every archive when several are glued together, reads both files when two
+  have the same name, and reports a file that is missing from the list.
+- When a password is needed, the names that can be read are still checked.
 
 ## Where trust comes from
 
@@ -95,6 +116,11 @@ the user. Windows keeps it, with an empty folder, after the scan.
   lie about itself and about the files scanned after it by the same worker.
 - Signatures are read by Windows itself, outside the isolated process. Malyx stays
   offline, so a certificate cancelled recently may still be accepted.
-- Archives, Office documents, PDF and other containers are reported as
-  "incomplete", because their content is not opened yet. Milestone 2 does it.
-- An archive appended to a program, as installers do, is not detected as such.
+- PDF, old Office documents, RAR, CAB and disk images are reported as "incomplete",
+  because their content is not opened yet. So are the rare ZIP files that use LZMA or
+  PPMd. The macros of new Office documents are not decoded either, although the files
+  that make up the document are scanned.
+- A file inside an archive is scanned completely up to about 100 MB, and less when the
+  archive needs memory for itself.
+- Installers that use their own format instead of ZIP or 7z are scanned as programs
+  only, without any mention of it.

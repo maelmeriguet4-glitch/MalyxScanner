@@ -13,12 +13,14 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+malyx-core.workspace = true
 malyx-rules.workspace = true
 malyx-worker.workspace = true
 serde = { workspace = true }
 serde_json.workspace = true
 tempfile.workspace = true
 yara-x.workspace = true
+zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }

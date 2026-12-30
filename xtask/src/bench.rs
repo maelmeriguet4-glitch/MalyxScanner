@@ -10,9 +10,12 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail, ensure};
+use malyx_core::Gap;
 use malyx_rules::RuleSet;
 use malyx_worker::Engine;
 use serde::{Deserialize, Serialize};
+use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
 
 use crate::memory::Meter;
 
@@ -32,6 +35,11 @@ pub(crate) struct Args {
     /// under the size from which files are mapped instead of copied.
     #[arg(long, value_delimiter = ',', default_values_t = [1, 33, 100, 2000])]
     sizes: Vec<u64>,
+
+    /// Size of a file placed in a ZIP, in megabytes. The worst case is anything
+    /// over 120, which fills all the memory reserved for archives. 0 to skip.
+    #[arg(long, default_value_t = 200)]
+    zipped: u64,
 
     /// Fail when the memory, private or displayed, goes over this limit, in
     /// megabytes.
@@ -69,7 +77,12 @@ pub(crate) fn run(args: &Args) -> anyhow::Result<()> {
     for &size in &args.sizes {
         let path = folder.path().join(format!("{size}.bin"));
         make_file(&path, size * MEGABYTE)?;
-        files.push((size, path));
+        files.push((size.to_string(), path));
+    }
+    if args.zipped > 0 {
+        let path = folder.path().join("archive.zip");
+        make_zip(&path, args.zipped * MEGABYTE)?;
+        files.push((format!("{} in a ZIP", args.zipped), path));
     }
 
     println!("| Rules | File (MB) | Load (ms) | Scan (ms) | Private (MB) | Displayed (MB) |");
@@ -123,9 +136,12 @@ pub(crate) fn run_one(args: &OneArgs) -> anyhow::Result<()> {
     let result = engine.analyse(&file, size);
     let scan_ms = start.elapsed().as_millis();
     ensure!(
-        result
-            .as_ref()
-            .is_ok_and(|a| a.gaps.is_empty() && a.bytes_scanned == size),
+        result.as_ref().is_ok_and(|analysis| {
+            // The end of the file in the ZIP does not fit in memory.
+            let partly =
+                |gap: &Gap| matches!(gap, Gap::Inside { gap, .. } if **gap == Gap::PartlyScanned);
+            analysis.gaps.iter().all(partly) && analysis.bytes_scanned == size
+        }),
         "the file was not fully scanned: {result:?}"
     );
 
@@ -193,15 +209,29 @@ fn compile(imports: &str, rules: &[String], count: usize) -> anyhow::Result<Vec<
 
 /// Fills a file with machine code: copies of this very program.
 fn make_file(path: &Path, size: u64) -> anyhow::Result<()> {
-    let program = std::env::current_exe()?;
     let mut writer = BufWriter::new(File::create(path)?);
+    fill(&mut writer, size)?;
+    writer.flush()?;
+    Ok(())
+}
+
+fn make_zip(path: &Path, size: u64) -> anyhow::Result<()> {
+    let mut writer = ZipWriter::new(BufWriter::new(File::create(path)?));
+    let options = SimpleFileOptions::default().compression_level(Some(1));
+    writer.start_file("big.bin", options)?;
+    fill(&mut writer, size)?;
+    writer.finish()?.flush()?;
+    Ok(())
+}
+
+fn fill(writer: &mut impl Write, size: u64) -> anyhow::Result<()> {
+    let program = std::env::current_exe()?;
     let mut left = size;
     while left > 0 {
-        let copied = io::copy(&mut File::open(&program)?.take(left), &mut writer)?;
+        let copied = io::copy(&mut File::open(&program)?.take(left), writer)?;
         ensure!(copied > 0, "the program file is empty");
         left -= copied;
     }
-    writer.flush()?;
     Ok(())
 }
 

@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)] // Helpers of a test file are tests too.
 
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -10,11 +11,14 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 fn malyx(folder: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_malyx"))
+    let output = Command::new(env!("CARGO_BIN_EXE_malyx"))
         .current_dir(folder)
         .args(args)
         .output()
-        .unwrap()
+        .unwrap();
+    // Only displayed if the test fails.
+    print!("{}", String::from_utf8_lossy(&output.stderr));
+    output
 }
 
 fn text(output: &Output) -> String {
@@ -37,6 +41,24 @@ fn a_file_without_threat_exits_with_0() {
     let output = malyx(folder.path(), &["scan", "note.txt"]);
     assert_eq!(output.status.code(), Some(0));
     assert!(text(&output).starts_with("NO THREAT FOUND note.txt"));
+}
+
+#[test]
+fn malware_inside_an_archive_is_found() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = fs::File::create(folder.path().join("mail.zip")).unwrap();
+    let mut zip = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("docs/eicar.com", options).unwrap();
+    zip.write_all(&eicar()).unwrap();
+    zip.finish().unwrap();
+
+    let output = malyx(folder.path(), &["scan", "mail.zip"]);
+    assert_eq!(output.status.code(), Some(1));
+    let text = text(&output);
+    assert!(text.starts_with("MALICIOUS       mail.zip"), "{text}");
+    assert!(text.contains("in docs/eicar.com"), "{text}");
+    assert!(text.contains("1 file inside"), "{text}");
 }
 
 #[test]

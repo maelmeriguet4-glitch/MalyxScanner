@@ -5,11 +5,15 @@
 
 #![forbid(unsafe_code)]
 
+mod container;
+
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use file_format::{FileFormat, Kind};
 use malyx_core::{Evidence, FileType, Strength};
+
+pub use container::{Budget, Container, Held, Visitor};
 
 /// Extensions a person expects to be harmless to open.
 ///
@@ -64,8 +68,9 @@ const IMITATED_EXTENSIONS: &[&str] = &[
     "xls", "xlsx",
 ];
 
-/// Looks for a name that lies about what the file is.
-pub fn suspicious_name(path: &Path, real: &FileType) -> Vec<Evidence> {
+/// Looks for a name that lies about what the file is. `real` is `None` if the
+/// content cannot be read.
+pub fn suspicious_name(path: &Path, real: Option<&FileType>) -> Vec<Evidence> {
     let Some(name) = path.file_name() else {
         return vec![];
     };
@@ -80,10 +85,15 @@ pub fn suspicious_name(path: &Path, real: &FileType) -> Vec<Evidence> {
         id: id.into(),
         strength: Strength::Hint,
         summary,
+        inside: None,
     };
 
     let mut found = Vec::new();
-    if real.executable && HARMLESS_EXTENSIONS.contains(&last) && last != visible {
+    if let Some(real) = real
+        && real.executable
+        && HARMLESS_EXTENSIONS.contains(&last)
+        && last != visible
+    {
         found.push(hint(
             "malyx/disguised-program",
             format!(
@@ -145,7 +155,7 @@ mod tests {
     }
 
     fn names(name: &str, real: &FileType) -> Vec<String> {
-        suspicious_name(Path::new(name), real)
+        suspicious_name(Path::new(name), Some(real))
             .into_iter()
             .map(|evidence| evidence.id)
             .collect()

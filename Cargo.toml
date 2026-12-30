@@ -19,18 +19,28 @@ malyx-sys = { path = "crates/malyx-sys" }
 malyx-worker = { path = "crates/malyx-worker" }
 
 anyhow = "1.0.105"
+bzip2 = "0.6.1"
 clap = { version = "4.6.10", features = ["derive"] }
 file-format = { version = "0.29.0", features = ["reader-cfb", "reader-exe", "reader-txt", "reader-zip"] }
+flate2 = { version = "1.2.0", default-features = false, features = ["zlib-rs"] }
+lzma-rust2 = { version = "0.27.0", default-features = false, features = ["std", "optimization", "xz"] }
+memchr = "2.8.4"
 memmap2 = "0.9.12"
 miniz_oxide = "0.9.1"
+ruzstd = "0.9.1"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+sevenz-rust2 = { version = "0.30.0", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
 sha2 = "0.11.3"
+tar = { version = "0.4.47", default-features = false }
 tempfile = "3.27.0"
 thiserror = "2.0.27"
 walkdir = "3.1.1"
 windows-sys = "0.101.0"
 yara-x = "1.25.0"
+# Exact version: reading an archive without keeping its whole list in memory is
+# still marked as unstable.
+zip = { version = "=9.10.1", default-features = false, features = ["bzip2", "deflate64", "deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

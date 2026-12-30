@@ -91,6 +91,9 @@ impl<W: Write> Output<W> {
             let summary = printable(&evidence.summary);
             let id = printable(&evidence.id);
             writeln!(self.writer, "{:16}{summary} [{id}]", "")?;
+            if let Some(inside) = &evidence.inside {
+                writeln!(self.writer, "{:18}in {}", "", printable(inside))?;
+            }
         }
         for gap in report.coverage().gaps() {
             writeln!(self.writer, "{:16}Not analysed: {}", "", explain(gap))?;
@@ -98,7 +101,12 @@ impl<W: Write> Output<W> {
         if let (Some(kind), Some(sha256)) = (report.file_type(), report.sha256()) {
             let kind = printable(&kind.name);
             let sha256 = printable(sha256);
-            writeln!(self.writer, "{:16}{kind}, SHA-256 {sha256}", "")?;
+            let inside = match report.coverage().files_inside() {
+                0 => String::new(),
+                1 => ", 1 file inside".into(),
+                count => format!(", {count} files inside"),
+            };
+            writeln!(self.writer, "{:16}{kind}{inside}, SHA-256 {sha256}", "")?;
         }
         if let Some(signature) = report.signature() {
             writeln!(self.writer, "{:16}{}", "", describe(signature))?;
@@ -209,7 +217,17 @@ pub(crate) fn explain(gap: &Gap) -> String {
         Gap::ContentNotExtracted => {
             "the compressed or embedded content is not opened yet by this version.".into()
         }
+        Gap::PasswordProtected => "a password is needed to open it.".into(),
+        Gap::Damaged { reason } => format!(
+            "it is damaged, so part of its content may be missing ({}).",
+            printable(reason)
+        ),
+        Gap::TooMuchContent => {
+            "it holds too much content, or too many archives inside each other.".into()
+        }
         Gap::PartlyScanned => "only part of the file was scanned.".into(),
+        Gap::Inside { path, gap } => format!("{}: {}", printable(path), explain(gap)),
+        Gap::Others { count } => format!("{count} other files or problems."),
     }
 }
 

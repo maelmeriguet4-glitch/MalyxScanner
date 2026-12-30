@@ -33,13 +33,16 @@ l'instant :
 
 - **Pas de preuve, pas d'accusation.** « Malveillant » exige une preuve testée. Des
   indices, même nombreux, vous demandent seulement de regarder. Aucune fausse alerte sur
-  242 925 fichiers de Windows, de Linux et d'outils courants.
+  243 274 fichiers de Windows, de Linux et d'outils courants, ni sur le million de
+  fichiers que contiennent leurs archives.
 - **Jamais « sain ».** Si quelque chose a été sauté, la réponse est « incomplet ».
+- **Regarde dans les archives.** ZIP, 7z, TAR, gzip, bzip2, XZ, Zstandard et les formats
+  qui en dérivent, même les unes dans les autres, et sans rien écrire sur le disque.
 - **Isolé.** Un fichier piégé pourrait attaquer l'analyseur lui-même. Les fichiers sont
   donc ouverts par un processus à part, qui ne peut ni lire vos autres fichiers, ni
   utiliser le réseau, ni lancer de programme. `malyx self-test` le vérifie sur votre ordinateur.
-- **Léger.** Jamais plus de 90 Mo de mémoire dans nos tests avec 5 000 règles, sous
-  Windows et Linux ([mesures et méthode](docs/benchmarks.md)).
+- **Léger.** Moins de 200 Mo de mémoire avec 5 000 règles, même pour un fichier de 2 Go
+  ou une grosse archive ([mesures et méthode](docs/benchmarks.md)).
 - **Privé.** Tout se passe sur votre ordinateur, et rien n'est jamais envoyé.
 
 ## Essayer
@@ -83,7 +86,7 @@ depuis.
 |---|---|---|
 | 0 | Nouvelle base, verdicts honnêtes, mémoire mesurée | Fait |
 | 1 | 4.0 alpha : premières règles, analyse isolée, signatures Windows | Fait |
-| 2 | 4.0 bêta : archives, Office, PDF, scripts, mises à jour signées | Prochain |
+| 2 | 4.0 bêta : archives (fait), Office, PDF, scripts, mises à jour signées | En cours |
 | 3 | 4.0 : application, dossiers surveillés, quarantaine | |
 | 4 | 5.0 : blocage avant exécution, sans pilote noyau | |
 | 5 | 6.0 : antivirus complet, si le projet réunit assez de mainteneurs | |

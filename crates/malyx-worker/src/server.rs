@@ -2,6 +2,7 @@ use std::fs::File;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::process::{Command, Stdio};
+use std::thread;
 use std::time::Duration;
 
 use malyx_rules::RuleSet;
@@ -9,6 +10,10 @@ use malyx_sys::Channel;
 
 use crate::engine::Engine;
 use crate::protocol::{Answer, Attempts, Forbidden, REQUEST_LIMIT, Request, receive, send};
+
+/// Archives inside each other are opened by functions that call each other. On
+/// Windows, a program only gets 1 MB for that by default.
+const STACK: usize = 8 * 1024 * 1024;
 
 /// Runs the analysis process, until its parent closes the connection.
 ///
@@ -40,9 +45,22 @@ pub fn serve() -> io::Result<()> {
     };
     send(&mut parent, &ready)?;
 
-    let mut engine = Engine::new(&rules, Duration::from_millis(limit_ms));
+    // Created after the rights were given up, so it has none either.
+    thread::scope(|scope| {
+        thread::Builder::new()
+            .stack_size(STACK)
+            .spawn_scoped(scope, || {
+                answer(&mut parent, &rules, Duration::from_millis(limit_ms))
+            })?
+            .join()
+            .map_err(|_| io::Error::other("the analysis failed"))?
+    })
+}
+
+fn answer(parent: &mut Channel, rules: &RuleSet, limit: Duration) -> io::Result<()> {
+    let mut engine = Engine::new(rules, limit);
     loop {
-        let answer = match receive(&mut parent, REQUEST_LIMIT) {
+        let answer = match receive(&mut *parent, REQUEST_LIMIT) {
             Ok(Request::Scan { size }) => {
                 let file = parent.receive_file()?;
                 Answer::Scanned(Box::new(engine.analyse(&file, size)))
@@ -53,7 +71,7 @@ pub fn serve() -> io::Result<()> {
             Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
             Err(error) => return Err(error),
         };
-        send(&mut parent, &answer)?;
+        send(&mut *parent, &answer)?;
     }
 }
 
