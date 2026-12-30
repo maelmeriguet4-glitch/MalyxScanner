@@ -7,7 +7,7 @@ use std::ptr;
 
 use windows_sys::Win32::Foundation::{
     DuplicateHandle, ERROR_ALREADY_EXISTS, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation,
-    WAIT_OBJECT_0,
+    WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
@@ -21,12 +21,12 @@ use windows_sys::Win32::System::JobObjects::{
     SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DETACHED_PROCESS, DeleteProcThreadAttributeList,
-    EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess, GetExitCodeProcess,
-    InitializeProcThreadAttributeList, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+    CREATE_UNICODE_ENVIRONMENT, CreateMutexW, CreateProcessW, DETACHED_PROCESS,
+    DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
+    GetExitCodeProcess, InitializeProcThreadAttributeList, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
     PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
-    PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW, UpdateProcThreadAttribute,
-    WaitForSingleObject,
+    PROCESS_INFORMATION, ReleaseMutex, STARTF_USESTDHANDLES, STARTUPINFOEXW,
+    UpdateProcThreadAttribute, WaitForSingleObject,
 };
 use windows_sys::core::{PCWSTR, w};
 
@@ -314,6 +314,10 @@ impl ContainerId {
     /// and later calls find it again.
     #[allow(unsafe_code)]
     fn new(container: PCWSTR) -> io::Result<Self> {
+        // Windows says that a container exists before it is ready to be used.
+        // When two programs start at the same time, the second one waits for
+        // the first one.
+        let _turn = Turn::wait()?;
         let mut id: PSID = ptr::null_mut();
         let name = w!("Malyx analysis process");
         // SAFETY: the texts end with a zero, there is no permission to list,
@@ -328,6 +332,40 @@ impl ContainerId {
             return Err(io::Error::from_raw_os_error(result));
         }
         Ok(Self(id))
+    }
+}
+
+/// Time given to another program to declare the container.
+const TURN_MS: u32 = 10_000;
+
+/// Held by the only program that declares the container, for this user session.
+struct Turn(OwnedHandle);
+
+impl Turn {
+    #[allow(unsafe_code)]
+    fn wait() -> io::Result<Self> {
+        // SAFETY: the first argument is optional, and the text ends with a zero.
+        let mutex = unsafe { CreateMutexW(ptr::null(), 0, w!("Local\\Malyx.Container")) };
+        if mutex.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: just created.
+        let mutex = unsafe { owned(mutex) };
+        // SAFETY: the handle is open.
+        match unsafe { WaitForSingleObject(raw(&mutex), TURN_MS) } {
+            // "Abandoned" is said when the previous program stopped suddenly.
+            WAIT_OBJECT_0 | WAIT_ABANDONED => Ok(Self(mutex)),
+            WAIT_TIMEOUT => Err(io::Error::from(io::ErrorKind::TimedOut)),
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+}
+
+impl Drop for Turn {
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        // SAFETY: the handle is open, and this thread got its turn in `wait`.
+        unsafe { ReleaseMutex(raw(&self.0)) };
     }
 }
 
@@ -425,34 +463,32 @@ mod tests {
 
     use super::*;
 
-    /// Another name than the real one, which other tests use at the same time.
-    const TEST_CONTAINER: PCWSTR = w!("Malyx.Test");
-
-    #[allow(unsafe_code)]
-    fn forget_container() {
-        // SAFETY: the text ends with a zero.
-        unsafe { DeleteAppContainerProfile(TEST_CONTAINER) };
-    }
-
     /// On a computer where Malyx never ran.
     #[test]
     fn several_first_starts_at_the_same_time_all_work() {
         const STARTS: usize = 8;
         let program = Path::new(&system_folder()).join("System32\\cmd.exe");
-        for _ in 0..5 {
-            forget_container();
+        for round in 0..5 {
+            // A name that Windows does not know yet.
+            let container = wide(format!("Malyx.Test.{}.{round}", std::process::id()));
             let together = Barrier::new(STARTS);
             let start = || {
                 together.wait();
-                let worker = WorkerProcess::spawn_in(TEST_CONTAINER, &program, "/c exit 7");
-                worker.map_or_else(|error| error.to_string(), |worker| worker.end(false))
+                WorkerProcess::spawn_in(container.as_ptr(), &program, "/c exit 7")
+                    .map_or_else(|error| error.to_string(), |worker| worker.end(false))
             };
             let ends: Vec<_> = thread::scope(|scope| {
                 let starts: Vec<_> = (0..STARTS).map(|_| scope.spawn(start)).collect();
                 starts.into_iter().map(|one| one.join().unwrap()).collect()
             });
+            forget(&container);
             assert_eq!(ends, ["exit code 0x7"; STARTS]);
         }
-        forget_container();
+    }
+
+    #[allow(unsafe_code)]
+    fn forget(container: &[u16]) {
+        // SAFETY: the text ends with a zero.
+        unsafe { DeleteAppContainerProfile(container.as_ptr()) };
     }
 }

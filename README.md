@@ -47,8 +47,8 @@ NEEDS REVIEW    Downloads/photo.jpg
 - **Isolated.** A trapped file could attack the scanner itself. Files are therefore
   opened by a separate process that can read none of your other files, use no network
   and start no program. `malyx self-test` checks it on your computer.
-- **Light.** Never more than 90 MB of memory in our tests with 5,000 rules, on Windows
-  and Linux ([measures and method](docs/benchmarks.md)).
+- **Light.** Under 200 MB of memory with 5,000 rules, even for a 2 GB file or a big
+  archive ([measures and method](docs/benchmarks.md)).
 - **Private.** Everything happens on your computer, and nothing is ever sent.
 
 ## Try it

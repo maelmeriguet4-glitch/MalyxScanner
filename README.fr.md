@@ -40,8 +40,8 @@ l'instant :
 - **Isolé.** Un fichier piégé pourrait attaquer l'analyseur lui-même. Les fichiers sont
   donc ouverts par un processus à part, qui ne peut ni lire vos autres fichiers, ni
   utiliser le réseau, ni lancer de programme. `malyx self-test` le vérifie sur votre ordinateur.
-- **Léger.** Jamais plus de 90 Mo de mémoire dans nos tests avec 5 000 règles, sous
-  Windows et Linux ([mesures et méthode](docs/benchmarks.md)).
+- **Léger.** Moins de 200 Mo de mémoire avec 5 000 règles, même pour un fichier de 2 Go
+  ou une grosse archive ([mesures et méthode](docs/benchmarks.md)).
 - **Privé.** Tout se passe sur votre ordinateur, et rien n'est jamais envoyé.
 
 ## Essayer
