@@ -62,12 +62,16 @@ impl WorkerProcess {
     /// Starts `program` in a container without any permission: no file of the
     /// user, no network, no other program.
     pub fn spawn(program: &Path, argument: &str) -> io::Result<Self> {
+        Self::spawn_in(CONTAINER, program, argument)
+    }
+
+    fn spawn_in(container: PCWSTR, program: &Path, argument: &str) -> io::Result<Self> {
         let (their_input, requests) = io::pipe()?;
         let (answers, their_output) = io::pipe()?;
         let their_input = inheritable(their_input.into())?;
         let their_output = inheritable(their_output.into())?;
         let job = limited_job()?;
-        let container = ContainerId::new()?;
+        let container = ContainerId::new(container)?;
 
         // The lists below hold addresses: these variables must stay in place
         // until the process is created.
@@ -309,16 +313,16 @@ impl ContainerId {
     /// know. Declaring it adds an empty profile to the account of the user,
     /// and later calls find it again.
     #[allow(unsafe_code)]
-    fn new() -> io::Result<Self> {
+    fn new(container: PCWSTR) -> io::Result<Self> {
         let mut id: PSID = ptr::null_mut();
         let name = w!("Malyx analysis process");
         // SAFETY: the texts end with a zero, there is no permission to list,
         // and `id` is a valid place to write.
         let mut result =
-            unsafe { CreateAppContainerProfile(CONTAINER, name, name, ptr::null(), 0, &mut id) };
+            unsafe { CreateAppContainerProfile(container, name, name, ptr::null(), 0, &mut id) };
         if result == hresult(ERROR_ALREADY_EXISTS) {
             // SAFETY: same as above.
-            result = unsafe { DeriveAppContainerSidFromAppContainerName(CONTAINER, &mut id) };
+            result = unsafe { DeriveAppContainerSidFromAppContainerName(container, &mut id) };
         }
         if result < 0 {
             return Err(io::Error::from_raw_os_error(result));
@@ -410,4 +414,45 @@ pub(super) fn raw(handle: &OwnedHandle) -> HANDLE {
 pub(super) unsafe fn owned(handle: HANDLE) -> OwnedHandle {
     // SAFETY: promised by the caller.
     unsafe { OwnedHandle::from_raw_handle(handle) }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Barrier;
+    use std::thread;
+
+    use windows_sys::Win32::Security::Isolation::DeleteAppContainerProfile;
+
+    use super::*;
+
+    /// Another name than the real one, which other tests use at the same time.
+    const TEST_CONTAINER: PCWSTR = w!("Malyx.Test");
+
+    #[allow(unsafe_code)]
+    fn forget_container() {
+        // SAFETY: the text ends with a zero.
+        unsafe { DeleteAppContainerProfile(TEST_CONTAINER) };
+    }
+
+    /// On a computer where Malyx never ran.
+    #[test]
+    fn several_first_starts_at_the_same_time_all_work() {
+        const STARTS: usize = 8;
+        let program = Path::new(&system_folder()).join("System32\\cmd.exe");
+        for _ in 0..5 {
+            forget_container();
+            let together = Barrier::new(STARTS);
+            let start = || {
+                together.wait();
+                let worker = WorkerProcess::spawn_in(TEST_CONTAINER, &program, "/c exit 7");
+                worker.map_or_else(|error| error.to_string(), |worker| worker.end(false))
+            };
+            let ends: Vec<_> = thread::scope(|scope| {
+                let starts: Vec<_> = (0..STARTS).map(|_| scope.spawn(start)).collect();
+                starts.into_iter().map(|one| one.join().unwrap()).collect()
+            });
+            assert_eq!(ends, ["exit code 0x7"; STARTS]);
+        }
+        forget_container();
+    }
 }
