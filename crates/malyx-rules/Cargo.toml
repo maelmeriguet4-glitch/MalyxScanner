@@ -13,9 +13,15 @@ workspace = true
 
 [dependencies]
 malyx-core.workspace = true
+miniz_oxide.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 yara-x.workspace = true
+
+[build-dependencies]
+miniz_oxide.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

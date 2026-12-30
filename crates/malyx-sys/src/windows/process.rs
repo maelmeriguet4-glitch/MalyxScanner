@@ -6,9 +6,12 @@ use std::path::Path;
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{
-    DuplicateHandle, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0,
+    DuplicateHandle, ERROR_ALREADY_EXISTS, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation,
+    WAIT_OBJECT_0,
 };
-use windows_sys::Win32::Security::Isolation::DeriveAppContainerSidFromAppContainerName;
+use windows_sys::Win32::Security::Isolation::{
+    CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
+};
 use windows_sys::Win32::Security::{FreeSid, PSID, SECURITY_CAPABILITIES};
 use windows_sys::Win32::Storage::FileSystem::FILE_GENERIC_READ;
 use windows_sys::Win32::System::JobObjects::{
@@ -25,7 +28,7 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW, UpdateProcThreadAttribute,
     WaitForSingleObject,
 };
-use windows_sys::core::w;
+use windows_sys::core::{PCWSTR, w};
 
 use super::{check, wide};
 use crate::{Isolation, WORKER_MEMORY_LIMIT};
@@ -270,22 +273,38 @@ fn limited_job() -> io::Result<OwnedHandle> {
     Ok(job)
 }
 
-/// Identity of the container. It is computed from a name: nothing is created
-/// or left on the computer.
+/// Name of the container, in the list that Windows keeps for each user.
+const CONTAINER: PCWSTR = w!("Malyx.Worker");
+
+/// Identity of the container.
 struct ContainerId(PSID);
 
 impl ContainerId {
+    /// Windows refuses to start a process in a container that it does not
+    /// know. Declaring it adds an empty profile to the account of the user,
+    /// and later calls find it again.
     #[allow(unsafe_code)]
     fn new() -> io::Result<Self> {
         let mut id: PSID = ptr::null_mut();
-        // SAFETY: the name ends with a zero, and `id` is a valid place to write.
-        let result =
-            unsafe { DeriveAppContainerSidFromAppContainerName(w!("Malyx.Worker"), &mut id) };
+        let name = w!("Malyx analysis process");
+        // SAFETY: the texts end with a zero, there is no permission to list,
+        // and `id` is a valid place to write.
+        let mut result =
+            unsafe { CreateAppContainerProfile(CONTAINER, name, name, ptr::null(), 0, &mut id) };
+        if result == hresult(ERROR_ALREADY_EXISTS) {
+            // SAFETY: same as above.
+            result = unsafe { DeriveAppContainerSidFromAppContainerName(CONTAINER, &mut id) };
+        }
         if result < 0 {
             return Err(io::Error::from_raw_os_error(result));
         }
         Ok(Self(id))
     }
+}
+
+/// The form that some functions of Windows give to its error codes.
+fn hresult(code: u32) -> i32 {
+    (0x8007_0000 | code) as i32
 }
 
 impl Drop for ContainerId {

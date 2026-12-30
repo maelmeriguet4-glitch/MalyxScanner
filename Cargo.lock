@@ -1407,7 +1407,9 @@ name = "malyx-rules"
 version = "4.0.0-alpha.0"
 dependencies = [
  "malyx-core",
+ "miniz_oxide",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.27",
  "yara-x",

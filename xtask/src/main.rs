@@ -1,6 +1,7 @@
 //! Development tasks. Run them with `cargo xtask <task>`.
 
 mod bench;
+mod corpus;
 mod memory;
 
 use clap::Parser;
@@ -10,6 +11,9 @@ use clap::Parser;
 enum Task {
     /// Measure memory and time for several rule counts and file sizes.
     BenchMemory(bench::Args),
+    /// Count the false alarms of the built-in rules on harmless software. Run
+    /// `cargo build --release` first.
+    CheckCorpus(corpus::Args),
     /// One measure, run in its own process by `bench-memory`.
     #[command(hide = true)]
     BenchOne(bench::OneArgs),
@@ -18,6 +22,7 @@ enum Task {
 fn main() -> anyhow::Result<()> {
     match Task::parse() {
         Task::BenchMemory(args) => bench::run(&args),
+        Task::CheckCorpus(args) => corpus::run(&args),
         Task::BenchOne(args) => bench::run_one(&args),
     }
 }

@@ -7,11 +7,11 @@ use std::{fs, io};
 use malyx_core::{Evidence, Gap, Strength};
 use serde::{Deserialize, Serialize};
 
-/// Rules shipped inside the program, as `(file name, source)`.
+/// Every file of the `rules` folder, packed by `build.rs`.
 ///
-/// They are embedded so that a release can never be published without rules.
-/// A test checks that no file of the `rules` folder is missing from this list.
-const BUILTIN: &[(&str, &str)] = &[("eicar.yar", include_str!("../../../rules/eicar.yar"))];
+/// They are part of the program, so that a release can never be published
+/// without rules.
+const BUILTIN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rules.bin"));
 
 /// A problem with a set of rules.
 #[derive(Debug, thiserror::Error)]
@@ -99,8 +99,8 @@ impl RuleSet {
         let mut compiler = yara_x::Compiler::new();
         match source {
             RuleSource::Builtin => {
-                for (name, source) in BUILTIN {
-                    add(&mut compiler, name, source)?;
+                for (name, source) in builtin()? {
+                    add(&mut compiler, &name, &source)?;
                 }
             }
             RuleSource::External(files) => {
@@ -147,6 +147,13 @@ impl RuleSet {
             Strength::Hint
         }
     }
+}
+
+/// Built-in rules, as `(file name, source)`.
+fn builtin() -> Result<Vec<(String, String)>, RulesError> {
+    let bytes = miniz_oxide::inflate::decompress_to_vec(BUILTIN)
+        .map_err(|e| RulesError::Package(e.to_string()))?;
+    serde_json::from_slice(&bytes).map_err(|e| RulesError::Package(e.to_string()))
 }
 
 fn add(compiler: &mut yara_x::Compiler<'_>, origin: &str, source: &str) -> Result<(), RulesError> {
@@ -252,7 +259,7 @@ mod tests {
             .filter(|name| name.ends_with(".yar"))
             .collect();
         on_disk.sort();
-        let shipped: Vec<&str> = BUILTIN.iter().map(|(name, _)| *name).collect();
+        let shipped: Vec<String> = builtin().unwrap().into_iter().map(|(n, _)| n).collect();
         assert_eq!(on_disk, shipped);
         assert!(!RuleSet::load(&RuleSource::Builtin).unwrap().is_empty());
     }
