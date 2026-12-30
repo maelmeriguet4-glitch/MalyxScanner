@@ -37,14 +37,15 @@ INCOMPLETE      Downloads/rg.zip
 ```
 
 - **No proof, no accusation.** "Malicious" needs a tested proof. Clues alone, however
-  many, only ask you to look.
+  many, only ask you to look. No false alarm in 242,925 files of Windows, Linux and
+  common tools.
 - **Never "clean".** If anything was skipped, the answer is "incomplete", and it says
   why.
 - **Isolated.** A trapped file could attack the scanner itself. Files are therefore
   opened by a separate process that can read none of your other files, use no network
   and start no program. `malyx self-test` checks it on your computer.
-- **Light.** Never more than 77 MB of private memory in our tests with 5,000 rules, on
-  Windows and Linux ([measures and method](docs/benchmarks.md)).
+- **Light.** Never more than 90 MB of memory in our tests with 5,000 rules, on Windows
+  and Linux ([measures and method](docs/benchmarks.md)).
 - **Private.** Everything happens on your computer, and nothing is ever sent.
 
 ## Try it

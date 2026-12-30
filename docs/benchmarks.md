@@ -1,35 +1,37 @@
-# Memory benchmark
+# Measures
+
+## Memory
 
 **Question:** can the YARA-X engine stay under 200 MB with thousands of rules,
 whatever the size of the file?
 
-**Answer: yes, with a wide margin.** With 5,000 rules, the worst case is 77 MB of
-private memory on Windows and 71 MB on Linux. A 2 GB file needs 47 MB on Linux;
-that size has not been measured on Windows.
+**Answer: yes, with a wide margin.** With 5,000 rules, the worst case is 78 MB on
+Windows and 90 MB on Linux. A 2 GB file needs 63 MB on Linux; that size has not been
+measured on Windows.
 
 The CI job named `measures` repeats this on both systems for every change, up to
 100 MB, and fails if private or displayed memory goes above 200 MB.
 
-## Results
+### Results
 
 Measured on 30 December 2026 with YARA-X 1.25.0 and the "core" package of YARA
 Forge, version 20261227.
 
-### Windows (GitHub Actions, `windows-latest`)
+#### Windows (GitHub Actions, `windows-latest`)
 
 | Rules | File (MB) | Load (ms) | Scan (ms) | Private (MB) | Displayed (MB) |
 |---:|---:|---:|---:|---:|---:|
-| 497 | 1 | 49 | 7 | 9 | 20 |
-| 497 | 33 | 43 | 217 | 48 | 52 |
-| 497 | 100 | 45 | 674 | 15 | 119 |
-| 1994 | 1 | 162 | 11 | 23 | 33 |
-| 1994 | 33 | 186 | 269 | 57 | 60 |
-| 1994 | 100 | 179 | 708 | 24 | 127 |
-| 5000 | 1 | 431 | 14 | 55 | 61 |
-| 5000 | 33 | 435 | 325 | 77 | 77 |
-| 5000 | 100 | 445 | 915 | 55 | 144 |
+| 497 | 1 | 53 | 7 | 9 | 20 |
+| 497 | 33 | 53 | 213 | 44 | 52 |
+| 497 | 100 | 52 | 618 | 11 | 44 |
+| 1994 | 1 | 202 | 11 | 22 | 32 |
+| 1994 | 33 | 206 | 308 | 53 | 60 |
+| 1994 | 100 | 211 | 907 | 22 | 57 |
+| 5000 | 1 | 548 | 15 | 55 | 61 |
+| 5000 | 33 | 552 | 394 | 74 | 77 |
+| 5000 | 100 | 550 | 1182 | 55 | 78 |
 
-### Linux (Intel Xeon at 2.80 GHz)
+#### Linux (Intel Xeon at 2.80 GHz)
 
 | Rules | File (MB) | Load (ms) | Scan (ms) | Private (MB) | Displayed (MB) |
 |---:|---:|---:|---:|---:|---:|
@@ -55,10 +57,12 @@ How to read the tables:
 - **Scan** includes the SHA-256 of the file.
 - 33 MB is the worst case: files up to 32 MiB are copied into memory, bigger ones
   are mapped.
+- These figures are those of the process that opens files. The main program adds
+  7 MB on Linux.
 - The scanned files are made of machine code. Each line is a single run, so read
   the times as orders of magnitude.
 
-## What else was learned
+### What else was learned
 
 These were measured with a prototype that is not in this repository.
 
@@ -68,7 +72,7 @@ These were measured with a prototype that is not in this repository.
 | What does compiling cost? | 4.6 s and 165 MB for 5,091 rules. | Ship the default rules already compiled. |
 | Does a hostile file change anything? | A 101 MB file made of the text of the rules matches 304 of them, with 40 MB of private memory and in 1.1 s. | Nothing to do. |
 
-## Run it yourself
+### Run it yourself
 
 Download `yara-forge-rules-core.zip` from the
 [YARA Forge releases](https://github.com/YARAHQ/yara-forge/releases/tag/20261227),
@@ -80,3 +84,31 @@ cargo xtask bench-memory --rules yara-rules-core.yar
 
 It needs about 2.2 GB of free disk space. These rules have their own licences,
 some of which are not compatible with ours, so they are not included here.
+
+## False alarms
+
+**Question:** does Malyx accuse harmless software?
+
+**Answer: not once in 242,925 files.** CI repeats this for every change. It fails if a
+single file is called malicious, or if more than 0.5 % need a review.
+
+| 30 December 2026 | Files | Malicious | To review | Incomplete |
+|---|---:|---:|---:|---:|
+| Windows: System32, Git, PowerShell, Windows Kits | 43,296 | 0 | 0 | 1,535 |
+| Linux: `/usr/bin`, `/usr/lib`, `/usr/share`, `/etc` | 199,629 | 0 | 0 | 16,606 |
+
+"Incomplete" files are mostly archives, which are not opened yet. On Windows, 11,440
+programs have a valid signature, 1,020 have none, and 6 have one that Windows does not
+trust.
+
+This says nothing about how much malware is found. With 15 rules, that is very little.
+
+To look for false alarms on your own computer:
+
+```bash
+cargo build --release
+```
+
+```bash
+cargo xtask check-corpus FOLDER
+```

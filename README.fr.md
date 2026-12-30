@@ -32,12 +32,13 @@ l'instant :
 | `NO THREAT FOUND` | Aucune menace trouvée, et tout a été analysé |
 
 - **Pas de preuve, pas d'accusation.** « Malveillant » exige une preuve testée. Des
-  indices, même nombreux, vous demandent seulement de regarder.
+  indices, même nombreux, vous demandent seulement de regarder. Aucune fausse alerte sur
+  242 925 fichiers de Windows, de Linux et d'outils courants.
 - **Jamais « sain ».** Si quelque chose a été sauté, la réponse est « incomplet ».
 - **Isolé.** Un fichier piégé pourrait attaquer l'analyseur lui-même. Les fichiers sont
   donc ouverts par un processus à part, qui ne peut ni lire vos autres fichiers, ni
   utiliser le réseau, ni lancer de programme. `malyx self-test` le vérifie sur votre ordinateur.
-- **Léger.** Jamais plus de 77 Mo de mémoire privée dans nos tests avec 5 000 règles, sous
+- **Léger.** Jamais plus de 90 Mo de mémoire dans nos tests avec 5 000 règles, sous
   Windows et Linux ([mesures et méthode](docs/benchmarks.md)).
 - **Privé.** Tout se passe sur votre ordinateur, et rien n'est jamais envoyé.
 
