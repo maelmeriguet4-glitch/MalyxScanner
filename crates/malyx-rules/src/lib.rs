@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{fs, io};
 
 use malyx_core::{Evidence, Gap, Strength};
@@ -178,12 +178,12 @@ pub struct Matcher<'r> {
 }
 
 impl<'r> Matcher<'r> {
-    /// Prepares the engine. `limit` applies to each piece of data.
+    /// Prepares the engine. `limit` is the time allowed for each file.
     pub fn new(rules: &'r RuleSet, limit: Duration) -> Self {
         let mut scanner = yara_x::Scanner::new(&rules.rules);
         // Only the names of the matching rules are used, so stopping at the
         // first match of a pattern saves memory without changing the result.
-        scanner.set_timeout(limit).fast_scan(true);
+        scanner.fast_scan(true);
         Self {
             scanner,
             rules,
@@ -198,7 +198,19 @@ impl<'r> Matcher<'r> {
 
     /// Rules that match `data`, or the reason why the answer is unknown.
     pub fn scan(&mut self, data: &[u8]) -> Result<Vec<Evidence>, Gap> {
-        match self.scanner.scan(data) {
+        self.scan_until(data, Instant::now() + self.limit)
+    }
+
+    /// Same as [`Self::scan`] for one of the pieces of a file, which share the
+    /// time allowed for that file.
+    pub fn scan_until(&mut self, data: &[u8], deadline: Instant) -> Result<Vec<Evidence>, Gap> {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(Gap::TimedOut {
+                limit_seconds: self.limit.as_secs(),
+            });
+        }
+        match self.scanner.set_timeout(left).scan(data) {
             Ok(results) => Ok(results
                 .matching_rules()
                 .map(|rule| Evidence {
@@ -206,6 +218,7 @@ impl<'r> Matcher<'r> {
                     strength: self.rules.strength(&rule),
                     summary: text(&rule, "description")
                         .unwrap_or_else(|| format!("Matches the rule {}.", rule.identifier())),
+                    inside: None,
                 })
                 .collect()),
             Err(yara_x::ScanError::Timeout) => Err(Gap::TimedOut {

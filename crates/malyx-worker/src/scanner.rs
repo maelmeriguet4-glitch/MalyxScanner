@@ -107,13 +107,14 @@ impl Scanner {
         let Analysis {
             bytes_read,
             bytes_scanned,
+            files_inside,
             sha256,
             file_type,
             evidence: found,
             mut gaps,
         } = self.analyse(&file, before.len())?;
 
-        let mut evidence = malyx_formats::suspicious_name(path, &file_type);
+        let mut evidence = malyx_formats::suspicious_name(path, Some(&file_type));
         let signature = file_type
             .executable
             .then(|| malyx_sys::signature(&file, path))
@@ -123,6 +124,7 @@ impl Scanner {
                 id: "malyx/altered-signature".into(),
                 strength: Strength::Hint,
                 summary: "This program was modified after its publisher signed it.".into(),
+                inside: None,
             });
         }
         evidence.extend(found);
@@ -131,7 +133,8 @@ impl Scanner {
             gaps.push(Gap::ChangedDuringScan);
         }
         let size = bytes_read.max(before.len());
-        let coverage = Coverage::new(size, bytes_scanned, self.rule_count, gaps);
+        let coverage = Coverage::new(size, bytes_scanned, self.rule_count, gaps)
+            .with_files_inside(files_inside);
         Ok(Report::new(
             path.to_owned(),
             Some(sha256),

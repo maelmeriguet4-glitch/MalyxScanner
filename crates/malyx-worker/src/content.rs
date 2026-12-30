@@ -41,6 +41,14 @@ impl Content {
         MappedFile::new(file, size).map(Self::Mapped)
     }
 
+    /// Memory that cannot be given back before the end.
+    pub(crate) fn memory(&self) -> usize {
+        match self {
+            Self::Copied(bytes) => bytes.capacity(),
+            Self::Mapped(_) => 0,
+        }
+    }
+
     /// Gives the bytes to `work`. The parts of a big file that were already
     /// read do not stay in memory.
     pub(crate) fn with<T>(&self, work: impl FnOnce(&[u8]) -> T) -> T {

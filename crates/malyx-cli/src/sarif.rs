@@ -28,7 +28,10 @@ impl Sarif {
                     Strength::Proof => "error",
                     Strength::Hint => "warning",
                 },
-                "message": { "text": printable(&evidence.summary) },
+                "message": { "text": match &evidence.inside {
+                    Some(inside) => format!("{}: {}", printable(inside), printable(&evidence.summary)),
+                    None => printable(&evidence.summary),
+                } },
                 "locations": location,
                 "partialFingerprints": { "contentSha256/v1": report.sha256().unwrap_or("") },
             }));

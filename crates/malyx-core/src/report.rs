@@ -75,8 +75,31 @@ pub enum Gap {
     ChangedDuringScan,
     /// The file is a container whose content was not extracted.
     ContentNotExtracted,
+    /// A password is needed to read the content.
+    PasswordProtected,
+    /// The container does not follow the rules of its format, so part of its
+    /// content may be missing.
+    Damaged {
+        /// What is wrong.
+        reason: String,
+    },
+    /// The content goes beyond the limits that keep a scan short and light, as
+    /// "zip bombs" do.
+    TooMuchContent,
     /// Fewer bytes were scanned than the file holds.
     PartlyScanned,
+    /// The problem is about a file inside the container.
+    Inside {
+        /// Where, such as `docs/annex.pdf`.
+        path: String,
+        /// The problem.
+        gap: Box<Gap>,
+    },
+    /// More problems than can be listed.
+    Others {
+        /// How many.
+        count: u64,
+    },
 }
 
 /// What was actually looked at.
@@ -84,6 +107,7 @@ pub enum Gap {
 pub struct Coverage {
     bytes_total: u64,
     bytes_scanned: u64,
+    files_inside: u64,
     rules_loaded: usize,
     gaps: Vec<Gap>,
 }
@@ -108,9 +132,22 @@ impl Coverage {
         Self {
             bytes_total,
             bytes_scanned,
+            files_inside: 0,
             rules_loaded,
             gaps,
         }
+    }
+
+    /// Adds the number of files that were taken out of the file and scanned.
+    #[must_use]
+    pub fn with_files_inside(mut self, count: u64) -> Self {
+        self.files_inside = count;
+        self
+    }
+
+    /// Number of files that were taken out of the file and scanned.
+    pub fn files_inside(&self) -> u64 {
+        self.files_inside
     }
 
     /// Everything was analysed.
@@ -264,6 +301,7 @@ mod tests {
                 "coverage": {
                     "bytes_total": 3,
                     "bytes_scanned": 3,
+                    "files_inside": 0,
                     "rules_loaded": 1,
                     "gaps": [{ "kind": "timed_out", "limit_seconds": 5 }]
                 }

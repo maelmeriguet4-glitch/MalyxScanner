@@ -35,6 +35,8 @@ l'instant :
   indices, même nombreux, vous demandent seulement de regarder. Aucune fausse alerte sur
   242 925 fichiers de Windows, de Linux et d'outils courants.
 - **Jamais « sain ».** Si quelque chose a été sauté, la réponse est « incomplet ».
+- **Regarde dans les archives.** ZIP, 7z, TAR, gzip, bzip2, XZ, Zstandard et les formats
+  qui en dérivent, même les unes dans les autres, et sans rien écrire sur le disque.
 - **Isolé.** Un fichier piégé pourrait attaquer l'analyseur lui-même. Les fichiers sont
   donc ouverts par un processus à part, qui ne peut ni lire vos autres fichiers, ni
   utiliser le réseau, ni lancer de programme. `malyx self-test` le vérifie sur votre ordinateur.
@@ -83,7 +85,7 @@ depuis.
 |---|---|---|
 | 0 | Nouvelle base, verdicts honnêtes, mémoire mesurée | Fait |
 | 1 | 4.0 alpha : premières règles, analyse isolée, signatures Windows | Fait |
-| 2 | 4.0 bêta : archives, Office, PDF, scripts, mises à jour signées | Prochain |
+| 2 | 4.0 bêta : archives (fait), Office, PDF, scripts, mises à jour signées | En cours |
 | 3 | 4.0 : application, dossiers surveillés, quarantaine | |
 | 4 | 5.0 : blocage avant exécution, sans pilote noyau | |
 | 5 | 6.0 : antivirus complet, si le projet réunit assez de mainteneurs | |

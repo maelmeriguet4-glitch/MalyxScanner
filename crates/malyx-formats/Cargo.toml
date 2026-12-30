@@ -1,6 +1,6 @@
 [package]
 name = "malyx-formats"
-description = "Content-based file type detection for Malyx"
+description = "File type detection and container opening for Malyx"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,5 +12,17 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bzip2.workspace = true
 file-format.workspace = true
+flate2.workspace = true
+lzma-rust2.workspace = true
 malyx-core.workspace = true
+memchr.workspace = true
+ruzstd.workspace = true
+sevenz-rust2.workspace = true
+tar.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+lzma-rust2 = { workspace = true, features = ["encoder"] }
+sevenz-rust2 = { workspace = true, features = ["compress"] }

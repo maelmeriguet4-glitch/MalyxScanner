@@ -38,6 +38,10 @@ pub struct Evidence {
     pub strength: Strength,
     /// Explanation meant for a person.
     pub summary: String,
+    /// Where it was found inside a container, such as `docs/setup.exe`.
+    /// `None` if it is about the file itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inside: Option<String>,
 }
 
 impl Verdict {
@@ -67,6 +71,7 @@ mod tests {
             id: "test".into(),
             strength,
             summary: "test".into(),
+            inside: None,
         }
     }
 
