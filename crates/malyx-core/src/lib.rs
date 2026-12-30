@@ -6,6 +6,8 @@
 //!
 //! This crate reads no file and opens no connection.
 
+#![forbid(unsafe_code)]
+
 mod report;
 mod verdict;
 

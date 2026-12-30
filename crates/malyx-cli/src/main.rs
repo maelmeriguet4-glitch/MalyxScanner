@@ -1,5 +1,7 @@
 //! `malyx`, the command line scanner.
 
+#![forbid(unsafe_code)]
+
 mod output;
 mod sarif;
 

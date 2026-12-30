@@ -1,4 +1,4 @@
-use std::ffi::{OsString, c_void};
+use std::ffi::{OsStr, OsString, c_void};
 use std::fs::File;
 use std::io::{self, PipeReader, PipeWriter, Read, Write};
 use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
@@ -195,12 +195,8 @@ fn create(
     [input, output]: &[HANDLE; 2],
     attributes: &Attributes,
 ) -> io::Result<OwnedHandle> {
-    let system = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    // The only variable that Windows itself needs. Two zeros end the list.
-    let mut environment = OsString::from("SystemRoot=");
-    environment.push(&system);
-    let mut environment = wide(environment);
-    environment.push(0);
+    let system = system_folder();
+    let environment = environment(&system);
     // The container has no access to the current folder of the user.
     let folder = wide(Path::new(&system).join("System32"));
     let mut command = OsString::from("\"");
@@ -239,6 +235,35 @@ fn create(
         drop(owned(created.hThread));
         Ok(owned(created.hProcess))
     }
+}
+
+fn system_folder() -> OsString {
+    std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())
+}
+
+/// The variables given to the worker, in the form that Windows expects.
+///
+/// Windows replaces the three folders below by those of the container, but
+/// refuses to start a process without them. Everything else, which can hold
+/// secrets, is left out.
+fn environment(system: &OsStr) -> Vec<u16> {
+    let folder = |name| std::env::var_os(name).unwrap_or_else(|| system.to_owned());
+    // In alphabetical order, as Windows asks.
+    let variables = [
+        ("LOCALAPPDATA", folder("LOCALAPPDATA")),
+        ("SystemRoot", system.to_owned()),
+        ("TEMP", folder("TEMP")),
+        ("TMP", folder("TMP")),
+    ];
+    let mut list = Vec::new();
+    for (name, value) in variables {
+        let mut variable = OsString::from(name);
+        variable.push("=");
+        variable.push(value);
+        list.extend(wide(variable));
+    }
+    list.push(0);
+    list
 }
 
 /// A group that ends with this program, holds one process and limits its

@@ -12,9 +12,9 @@
 > and the Python versions will not be fixed ([full list](docs/regressions.md)).
 
 > [!IMPORTANT]
-> **This is an early preview. It does not protect your computer.** It only knows
-> the EICAR test file, not real malware. Keep Microsoft Defender or your usual
-> antivirus.
+> **This is an early preview. It does not protect your computer.** Its 15 rules
+> recognise three malware families and some suspicious behaviours, far from the
+> millions that an antivirus knows. Keep Microsoft Defender or your usual antivirus.
 
 ## What makes it different
 
@@ -40,9 +40,12 @@ INCOMPLETE      Downloads/rg.zip
   many, only ask you to look.
 - **Never "clean".** If anything was skipped, the answer is "incomplete", and it says
   why.
+- **Isolated.** A trapped file could attack the scanner itself. Files are therefore
+  opened by a separate process that can read none of your other files, use no network
+  and start no program. `malyx self-test` checks it on your computer.
 - **Light.** Never more than 77 MB of private memory in our tests with 5,000 rules, on
   Windows and Linux ([measures and method](docs/benchmarks.md)).
-- **Private.** Everything happens on your computer. There is no network code.
+- **Private.** Everything happens on your computer, and nothing is ever sent.
 
 ## Try it
 
@@ -60,10 +63,14 @@ cd MalyxScanner
 cargo run --release --bin malyx -- scan PATH
 ```
 
+On Windows, the answer also says who signed a program, and whether it was modified
+since.
+
 | Option | Effect |
 |---|---|
 | `--rules FOLDER` | Use your own YARA rules. Their matches are hints, never proofs |
 | `--json` | One JSON object per line |
+| `--sarif` | One SARIF document, for GitHub and code editors |
 | `--all` | Also list the files of folders in which nothing was found |
 | `--timeout SECONDS` | Time allowed per file for the rules (120 by default) |
 
@@ -71,7 +78,7 @@ cargo run --release --bin malyx -- scan PATH
 |---:|---|
 | 0 | No threat found |
 | 1 | Malicious |
-| 2 | Wrong command, or rules that cannot be loaded |
+| 2 | Wrong command, rules that cannot be loaded, or isolation that does not work |
 | 3 | Needs review |
 | 4 | Incomplete analysis |
 
@@ -80,8 +87,8 @@ cargo run --release --bin malyx -- scan PATH
 | Milestone | Content | State |
 |---|---|---|
 | 0 | New foundation, honest verdicts, memory measured | Done |
-| 1 | 4.0 alpha: real rules, isolated scan process, Windows signatures | Next |
-| 2 | 4.0 beta: archives, Office, PDF, scripts, signed rule updates | |
+| 1 | 4.0 alpha: first rules, isolated scan process, Windows signatures | Done |
+| 2 | 4.0 beta: archives, Office, PDF, scripts, signed rule updates | Next |
 | 3 | 4.0: application, watched folders, quarantine | |
 | 4 | 5.0: blocking before execution, without a kernel driver | |
 | 5 | 6.0: full antivirus, if the project gathers enough maintainers | |

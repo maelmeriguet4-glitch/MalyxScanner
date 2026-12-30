@@ -1,5 +1,7 @@
 //! Loads detection rules and applies them with the YARA-X engine.
 
+#![forbid(unsafe_code)]
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fs, io};

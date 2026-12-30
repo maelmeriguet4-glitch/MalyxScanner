@@ -148,7 +148,7 @@ impl<W: Write> Output<W> {
         if summary.builtin_rules {
             writeln!(
                 self.writer,
-                "Early preview: the built-in rules only know the EICAR test file, not real malware."
+                "Early preview: these rules know very few malware. Keep your usual antivirus."
             )?;
         }
         Ok(&mut self.writer)

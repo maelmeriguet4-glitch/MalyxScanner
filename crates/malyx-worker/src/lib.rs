@@ -8,6 +8,8 @@
 //! [`Engine`] is the analysis itself. It is public for the benchmarks, which
 //! measure it alone.
 
+#![forbid(unsafe_code)]
+
 mod content;
 mod engine;
 mod protocol;

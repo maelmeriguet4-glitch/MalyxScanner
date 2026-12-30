@@ -14,15 +14,26 @@ cargo fmt --all
 
 ## Add a detection rule
 
-1. Create `rules/<name>.yar`, with a `description` written for a person who
-   knows nothing about malware.
-2. Add the file to the `BUILTIN` list in `crates/malyx-rules/src/lib.rs`. A test
-   fails if you forget.
-3. Add two tests in the same file: something the rule must find, and something
-   similar but harmless that it must not find.
+1. Add the rule to a file of the `rules` folder, or create one. Every `.yar` file
+   there is included in the program.
+2. Give it a `description` written for a person who knows nothing about malware,
+   and a `strength`: `"hint"`, or `"proof"` if it can call a file malicious on its
+   own.
+3. Add two examples to `crates/malyx-rules/tests/builtin.rs`: something the rule
+   must find, and something similar but harmless. A test fails if you forget the
+   first one.
+4. Look for false alarms on your own computer:
 
-A built-in rule calls a file malicious on its own. One that can match legitimate
-software will not be accepted, however useful it seems.
+```bash
+cargo build --release
+```
+
+```bash
+cargo xtask check-corpus FOLDER
+```
+
+A proof that can match legitimate software will not be accepted, however useful it
+seems.
 
 ## Rules that never change
 
@@ -31,8 +42,8 @@ software will not be accepted, however useful it seems.
 - **Never say "clean" or "safe".** What was not analysed must appear in the
   report as a gap.
 - **A fixed bug gets a test** and a line in [docs/regressions.md](docs/regressions.md).
-- `unsafe` is refused by the compiler. An exception needs a comment that explains
-  why it is correct.
+- `unsafe` is refused by the compiler, except in `malyx-sys`, where each block
+  needs a comment that explains why it is correct.
 - New dependencies must have a licence accepted by `deny.toml`.
 
 By contributing, you agree that your work is published under the Apache License 2.0.

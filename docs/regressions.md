@@ -15,17 +15,12 @@ File names refer to the
 | 3 | A program renamed `.jpg` or `.pdf` is not noticed | `filetype.py:164` | `regression_03_*` |
 | 11 | A padded program is "not a program" | `analyzer.py:149` | `regression_11_padding_does_not_hide_a_program` |
 | 12 | UTF-16 text is ignored in big files | `strings_extractor.py:71` | `regression_12_the_end_of_a_big_file_is_scanned_too` |
+| 13 | The Windows signature is never verified | `pe_analysis.py:133` | `regression_13_*` |
+| 14 | The word "decrypt" means "ransomware" | `strings_extractor.py:35` | `harmless_files_are_not_accused` |
+| 15 | Legitimate software is called a trojan | `pe_analysis.py:16` | `harmless_files_are_not_accused`, and `check-corpus` on real software |
 | 16 | The EICAR test file is only "suspicious" | `risk_score.py:2` | `regression_16_eicar_is_a_proof` |
 | 17 | No YARA engine on recent Python versions | `requirements.txt:7` | `regression_01_every_rule_file_is_shipped`: the engine is part of the program |
 | 26 | A rule that fails or takes too long counts as "nothing found" | `yara_scanner.py:94` | `an_invalid_rule_is_an_error_and_not_a_silent_skip`, `a_rule_that_never_ends_is_a_gap` |
-
-## Milestone 1: command line
-
-| No. | Error | Where it was |
-|---:|---|---|
-| 13 | The Windows signature is never verified | `pe_analysis.py:133` |
-| 14 | The word "decrypt" means "ransomware" | `strings_extractor.py:35` |
-| 15 | Legitimate software is called a trojan | `pe_analysis.py:16` |
 
 ## Milestone 3: application
 

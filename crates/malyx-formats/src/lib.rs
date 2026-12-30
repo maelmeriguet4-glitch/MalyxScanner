@@ -3,6 +3,8 @@
 //! The file name is never used to decide the type. It is only compared with
 //! the real type afterwards, to spot programs disguised as documents.
 
+#![forbid(unsafe_code)]
+
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 

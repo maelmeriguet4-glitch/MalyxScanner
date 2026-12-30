@@ -10,8 +10,9 @@ use malyx_sys::MappedFile;
 /// another program truncates the file, and faster than mapping it.
 const COPY_LIMIT: u64 = 32 * 1024 * 1024;
 
-/// How often the memory of a mapped file is given back while it is read.
-const RELEASE_EVERY: Duration = Duration::from_millis(100);
+/// How often the memory of a mapped file is given back while it is read. A
+/// recent processor computes a SHA-256 at 2 GB/s, which is 40 MB in this time.
+const RELEASE_EVERY: Duration = Duration::from_millis(20);
 
 /// The bytes of an open file.
 #[derive(Debug)]

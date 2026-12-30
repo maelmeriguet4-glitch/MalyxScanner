@@ -13,9 +13,10 @@
 > ([liste complète, en anglais](docs/regressions.md)).
 
 > [!IMPORTANT]
-> **Ceci est un premier aperçu. Il ne protège pas votre ordinateur.** Il ne connaît que
-> le fichier de test EICAR, pas les vrais malwares. Gardez Microsoft Defender ou votre
-> antivirus habituel.
+> **Ceci est un premier aperçu. Il ne protège pas votre ordinateur.** Ses 15 règles
+> reconnaissent trois familles de malwares et quelques comportements suspects, loin des
+> millions que connaît un antivirus. Gardez Microsoft Defender ou votre antivirus
+> habituel.
 
 ## Ce qui le distingue
 
@@ -33,10 +34,12 @@ l'instant :
 - **Pas de preuve, pas d'accusation.** « Malveillant » exige une preuve testée. Des
   indices, même nombreux, vous demandent seulement de regarder.
 - **Jamais « sain ».** Si quelque chose a été sauté, la réponse est « incomplet ».
+- **Isolé.** Un fichier piégé pourrait attaquer l'analyseur lui-même. Les fichiers sont
+  donc ouverts par un processus à part, qui ne peut ni lire vos autres fichiers, ni
+  utiliser le réseau, ni lancer de programme. `malyx self-test` le vérifie sur votre ordinateur.
 - **Léger.** Jamais plus de 77 Mo de mémoire privée dans nos tests avec 5 000 règles, sous
   Windows et Linux ([mesures et méthode](docs/benchmarks.md)).
-- **Privé.** Tout se passe sur votre ordinateur. Le programme ne contient aucun code
-  réseau.
+- **Privé.** Tout se passe sur votre ordinateur, et rien n'est jamais envoyé.
 
 ## Essayer
 
@@ -54,10 +57,14 @@ cd MalyxScanner
 cargo run --release --bin malyx -- scan CHEMIN
 ```
 
+Sous Windows, la réponse dit aussi qui a signé un programme, et s'il a été modifié
+depuis.
+
 | Option | Effet |
 |---|---|
 | `--rules DOSSIER` | Utiliser vos règles YARA. Elles donnent des indices, jamais des preuves |
 | `--json` | Un objet JSON par ligne |
+| `--sarif` | Un document SARIF, pour GitHub et les éditeurs de code |
 | `--all` | Lister aussi les fichiers de dossiers où rien n'a été trouvé |
 | `--timeout SECONDES` | Temps accordé aux règles pour chaque fichier (120 par défaut) |
 
@@ -65,7 +72,7 @@ cargo run --release --bin malyx -- scan CHEMIN
 |---:|---|
 | 0 | Aucune menace trouvée |
 | 1 | Malveillant |
-| 2 | Commande incorrecte, ou règles impossibles à charger |
+| 2 | Commande incorrecte, règles impossibles à charger, ou isolation qui ne marche pas |
 | 3 | À vérifier |
 | 4 | Analyse incomplète |
 
@@ -74,8 +81,8 @@ cargo run --release --bin malyx -- scan CHEMIN
 | Palier | Contenu | État |
 |---|---|---|
 | 0 | Nouvelle base, verdicts honnêtes, mémoire mesurée | Fait |
-| 1 | 4.0 alpha : vraies règles, analyse isolée, signatures Windows | Prochain |
-| 2 | 4.0 bêta : archives, Office, PDF, scripts, mises à jour signées | |
+| 1 | 4.0 alpha : premières règles, analyse isolée, signatures Windows | Fait |
+| 2 | 4.0 bêta : archives, Office, PDF, scripts, mises à jour signées | Prochain |
 | 3 | 4.0 : application, dossiers surveillés, quarantaine | |
 | 4 | 5.0 : blocage avant exécution, sans pilote noyau | |
 | 5 | 6.0 : antivirus complet, si le projet réunit assez de mainteneurs | |
