@@ -81,13 +81,6 @@ pub fn suspicious_name(path: &Path, real: Option<&FileType>) -> Vec<Evidence> {
     let last = parts.next().unwrap_or_default();
     // Spaces push the real extension out of the window.
     let before = parts.next().unwrap_or_default().trim_end();
-    let hint = |id: &str, summary: String| Evidence {
-        id: id.into(),
-        strength: Strength::Hint,
-        summary,
-        inside: None,
-    };
-
     let mut found = Vec::new();
     if let Some(real) = real
         && real.executable
@@ -137,6 +130,46 @@ fn is_container(format: FileFormat, magic: &[u8]) -> bool {
         format.kind(),
         Kind::Archive | Kind::Compressed | Kind::Disk | Kind::Ebook | Kind::Package
     ) || CONTAINER_MAGIC.contains(&magic)
+}
+
+/// Documents, which have no reason to hold a program.
+pub fn is_document(file_type: &FileType) -> bool {
+    const MEDIA_TYPES: &[&str] = &[
+        "application/msword",
+        "application/pdf",
+        "application/rtf",
+        "application/vnd.ms-excel",
+        "application/vnd.ms-powerpoint",
+        "application/vnd.ms-publisher",
+        "application/vnd.oasis.opendocument.",
+        "application/vnd.openxmlformats-officedocument.",
+    ];
+    let starts = |start: &&str| file_type.media_type.starts_with(*start);
+    MEDIA_TYPES.iter().any(starts)
+}
+
+/// Looks at a file found inside a document. Attackers ask to open it, because
+/// mail services block programs but not documents.
+pub fn program_in_document(name: &str, real: &FileType) -> Option<Evidence> {
+    let name = name.trim_end_matches(['.', ' ']).to_lowercase();
+    let extension = name.rsplit_once('.').map_or("", |(_, last)| last);
+    let summary = if real.executable {
+        format!("A document holds this program ({}).", real.name)
+    } else if RUNNABLE_EXTENSIONS.contains(&extension) {
+        format!("A document holds this .{extension} file, which runs when it is opened.")
+    } else {
+        return None;
+    };
+    Some(hint("malyx/program-in-document", summary))
+}
+
+fn hint(id: &str, summary: String) -> Evidence {
+    Evidence {
+        id: id.into(),
+        strength: Strength::Hint,
+        summary,
+        inside: None,
+    }
 }
 
 #[cfg(test)]
@@ -208,6 +241,22 @@ mod tests {
             names("invoice_\u{202E}fdp.exe", &text),
             ["malyx/reversed-name"]
         );
+    }
+
+    #[test]
+    fn programs_in_documents_are_reported() {
+        let text = detect_bytes(b"hello");
+        let id = |name, real| program_in_document(name, real).map(|evidence| evidence.id);
+        let found = Some("malyx/program-in-document".to_owned());
+        let program = detect_bytes(&pe());
+        assert_eq!(id("object 1", &program), found);
+        assert_eq!(id("Invoice.JS", &text), found);
+        assert_eq!(id("word/document.xml", &text), None);
+        assert_eq!(id("js", &text), None);
+
+        assert!(is_document(&detect_bytes(b"%PDF-1.7")));
+        assert!(is_document(&detect_bytes(b"{\\rtf1 }")));
+        assert!(!is_document(&detect_bytes(b"PK\x05\x06")));
     }
 
     #[test]

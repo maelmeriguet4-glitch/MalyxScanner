@@ -60,6 +60,25 @@ pub(super) fn open(bytes: &[u8], sure: bool, budget: &Budget, visitor: &mut dyn 
     }
 }
 
+/// Reads a ZIP that may be glued after another container. That container can
+/// also hold a ZIP in pieces, which looks the same but cannot be read here: the
+/// problems are not worth mentioning.
+pub(super) fn open_glued(bytes: &[u8], budget: &Budget, visitor: &mut dyn Visitor) {
+    struct FilesOnly<'v>(&'v mut dyn Visitor);
+    impl Visitor for FilesOnly<'_> {
+        fn file(&mut self, name: &str, bytes: &[u8]) {
+            self.0.file(name, bytes);
+        }
+        fn part(&mut self, name: &str, bytes: &[u8]) {
+            self.0.part(name, bytes);
+        }
+        fn gap(&mut self, _: Option<&str>, _: Gap) {}
+    }
+    if let Ok(mut archive) = ZipIterable::try_new(Cursor::new(bytes), Config::default()) {
+        read_entries(bytes, &mut archive, budget, &mut FilesOnly(visitor));
+    }
+}
+
 /// The files that an archive announces.
 struct List {
     /// Every file could be read from the list.

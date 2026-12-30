@@ -4,7 +4,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use malyx_core::{Evidence, FileType, Gap, Strength};
-use malyx_formats::{Budget, Container, Visitor, suspicious_name};
+use malyx_formats::{
+    Budget, Container, Visitor, is_document, program_in_document, suspicious_name,
+};
 use malyx_rules::{Matcher, RuleSet};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -75,13 +77,14 @@ impl<'r> Engine<'r> {
             matcher: &mut self.matcher,
             budget: &budget,
             path: vec![],
+            documents: 0,
             files: 0,
             hints: vec![],
             proofs: vec![],
             gaps: vec![],
             other_gaps: 0,
         };
-        let scanned = walk.scan(bytes, &file_type);
+        let scanned = walk.scan(bytes, &file_type, Container::all(bytes));
         if let Some(reason) = budget.exhausted() {
             walk.path.clear();
             walk.add_gap(reason);
@@ -113,6 +116,8 @@ struct Walk<'a, 'r> {
     budget: &'a Budget,
     /// Names of the containers that are open, then of the current file.
     path: Vec<String>,
+    /// Documents among the open containers.
+    documents: usize,
     files: u64,
     hints: Vec<Evidence>,
     proofs: Vec<Evidence>,
@@ -123,7 +128,7 @@ struct Walk<'a, 'r> {
 impl Walk<'_, '_> {
     /// Applies the rules, then does the same inside. Returns `false` if the
     /// rules could not be applied to `bytes`.
-    fn scan(&mut self, bytes: &[u8], file_type: &FileType) -> bool {
+    fn scan(&mut self, bytes: &[u8], file_type: &FileType, containers: Vec<Container>) -> bool {
         let scanned = match self.matcher.scan_until(bytes, self.budget.deadline()) {
             Ok(found) => {
                 self.add_evidence(found);
@@ -134,10 +139,11 @@ impl Walk<'_, '_> {
                 false
             }
         };
-        let containers = Container::all(bytes);
         if file_type.container && !containers.iter().any(|container| container.is_whole()) {
             self.add_gap(Gap::ContentNotExtracted);
         }
+        let is_document = usize::from(is_document(file_type));
+        self.documents += is_document;
         for container in containers {
             if self.path.len() < DEPTH {
                 container.open(bytes, self.budget, self);
@@ -145,10 +151,11 @@ impl Walk<'_, '_> {
                 self.add_gap(Gap::TooMuchContent);
             }
         }
+        self.documents -= is_document;
         scanned
     }
 
-    fn add_evidence(&mut self, found: Vec<Evidence>) {
+    fn add_evidence(&mut self, found: impl IntoIterator<Item = Evidence>) {
         for mut evidence in found {
             let list = match evidence.strength {
                 Strength::Proof => &mut self.proofs,
@@ -186,7 +193,25 @@ impl Visitor for Walk<'_, '_> {
         match malyx_formats::detect(Cursor::new(bytes)) {
             Ok(file_type) => {
                 self.add_evidence(suspicious_name(Path::new(name), Some(&file_type)));
-                self.scan(bytes, &file_type);
+                if self.documents > 0 {
+                    self.add_evidence(program_in_document(name, &file_type));
+                }
+                self.scan(bytes, &file_type, Container::all(bytes));
+            }
+            Err(error) => self.add_gap(unreadable(error)),
+        }
+        self.path.pop();
+    }
+
+    fn part(&mut self, name: &str, bytes: &[u8]) {
+        self.path.push(name.to_owned());
+        match malyx_formats::detect(Cursor::new(bytes)) {
+            Ok(file_type) => {
+                self.scan(
+                    bytes,
+                    &file_type,
+                    Vec::from_iter(Container::at_start(bytes)),
+                );
             }
             Err(error) => self.add_gap(unreadable(error)),
         }
@@ -247,6 +272,9 @@ mod tests {
 
     const LIMIT: Duration = Duration::from_secs(60);
 
+    /// Start of an archive that this version cannot open.
+    const RAR: &[u8] = b"Rar!\x1A\x07\x01\0";
+
     fn analyse(bytes: &[u8]) -> Analysis {
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(bytes).unwrap();
@@ -295,10 +323,10 @@ mod tests {
 
     #[test]
     fn a_container_that_cannot_be_opened_is_incomplete() {
-        let analysis = analyse(b"%PDF-1.7");
+        let analysis = analyse(RAR);
         assert_eq!(analysis.gaps, [Gap::ContentNotExtracted]);
         // An archive that can be opened, added at the end, changes nothing.
-        let both = [&b"%PDF-1.7"[..], &zip(&[("a.txt", b"hello")])].concat();
+        let both = [RAR, &zip(&[("a.txt", b"hello")])].concat();
         let analysis = analyse(&both);
         assert_eq!(analysis.gaps, [Gap::ContentNotExtracted]);
         assert_eq!(analysis.files_inside, 1);
@@ -319,9 +347,9 @@ mod tests {
 
     #[test]
     fn a_gap_inside_an_archive_is_reported_with_its_place() {
-        let analysis = analyse(&zip(&[("a.txt", b"hello"), ("doc/b.pdf", b"%PDF-1.7")]));
+        let analysis = analyse(&zip(&[("a.txt", b"hello"), ("doc/b.rar", RAR)]));
         let gap = Gap::Inside {
-            path: "doc/b.pdf".into(),
+            path: "doc/b.rar".into(),
             gap: Box::new(Gap::ContentNotExtracted),
         };
         assert_eq!(analysis.gaps, [gap]);
@@ -331,6 +359,19 @@ mod tests {
     fn names_inside_archives_are_checked_too() {
         let analysis = analyse(&zip(&[("invoice.pdf.exe", b"MZ")]));
         assert_eq!(analysis.evidence[0].id, "malyx/double-extension");
+    }
+
+    #[test]
+    fn a_program_hidden_in_a_document_is_reported() {
+        let program = b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x03\0\x3e\0";
+        let mut document = b"%PDF-1.7\n1 0 obj << /Type /EmbeddedFile >> stream\n".to_vec();
+        document.extend(program);
+        document.extend(b"\nendstream endobj");
+        let analysis = analyse(&document);
+        assert_eq!(analysis.evidence[0].id, "malyx/program-in-document");
+        assert_eq!(analysis.evidence[0].inside.as_deref(), Some("object 1"));
+        // The same program in an archive is normal.
+        assert_eq!(analyse(&zip(&[("tool", program)])).evidence, []);
     }
 
     #[test]
@@ -353,7 +394,7 @@ mod tests {
     #[test]
     fn long_lists_are_shortened_but_a_proof_is_never_lost() {
         let mut files: Vec<_> = (0..100)
-            .map(|i| (format!("{i}.pdf.exe"), b"%PDF-1.7".to_vec()))
+            .map(|i| (format!("{i}.pdf.exe"), RAR.to_vec()))
             .collect();
         files.push(("last".into(), eicar()));
         let files: Vec<_> = files
