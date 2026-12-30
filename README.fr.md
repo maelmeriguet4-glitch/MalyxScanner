@@ -13,7 +13,7 @@
 > ([liste complète, en anglais](docs/regressions.md)).
 
 > [!IMPORTANT]
-> **Ceci est un premier aperçu. Il ne protège pas votre ordinateur.** Ses 15 règles
+> **Ceci est un premier aperçu. Il ne protège pas votre ordinateur.** Ses 23 règles
 > reconnaissent trois familles de malwares et quelques comportements suspects, loin des
 > millions que connaît un antivirus. Gardez Microsoft Defender ou votre antivirus
 > habituel.
@@ -33,11 +33,14 @@ l'instant :
 
 - **Pas de preuve, pas d'accusation.** « Malveillant » exige une preuve testée. Des
   indices, même nombreux, vous demandent seulement de regarder. Aucune fausse alerte sur
-  243 274 fichiers de Windows, de Linux et d'outils courants, ni sur le million de
-  fichiers que contiennent leurs archives.
+  259 896 fichiers de Windows, de Linux et d'outils courants, ni sur le million de
+  fichiers qu'ils contiennent.
 - **Jamais « sain ».** Si quelque chose a été sauté, la réponse est « incomplet ».
 - **Regarde dans les archives.** ZIP, 7z, TAR, gzip, bzip2, XZ, Zstandard et les formats
   qui en dérivent, même les unes dans les autres, et sans rien écrire sur le disque.
+- **Regarde dans les documents.** Les macros et les fichiers joints de Word, Excel et
+  PowerPoint, les scripts des PDF, les objets cachés dans les RTF, et les fichiers ajoutés
+  aux pages OneNote.
 - **Isolé.** Un fichier piégé pourrait attaquer l'analyseur lui-même. Les fichiers sont
   donc ouverts par un processus à part, qui ne peut ni lire vos autres fichiers, ni
   utiliser le réseau, ni lancer de programme. `malyx self-test` le vérifie sur votre ordinateur.
@@ -86,7 +89,7 @@ depuis.
 |---|---|---|
 | 0 | Nouvelle base, verdicts honnêtes, mémoire mesurée | Fait |
 | 1 | 4.0 alpha : premières règles, analyse isolée, signatures Windows | Fait |
-| 2 | 4.0 bêta : archives (fait), Office, PDF, scripts, mises à jour signées | En cours |
+| 2 | 4.0 bêta : archives, Office et PDF (fait), scripts, mises à jour signées | En cours |
 | 3 | 4.0 : application, dossiers surveillés, quarantaine | |
 | 4 | 5.0 : blocage avant exécution, sans pilote noyau | |
 | 5 | 6.0 : antivirus complet, si le projet réunit assez de mainteneurs | |

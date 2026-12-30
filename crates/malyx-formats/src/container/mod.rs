@@ -8,12 +8,19 @@
 //! - memory, time and size are limited by a [`Budget`] shared by all levels.
 
 mod ar;
+mod cfb;
+mod office;
+mod one_note;
+mod pdf;
+mod pdf_filters;
+mod pdf_password;
+mod rtf;
 mod seven_zip;
 mod stream;
 mod zip;
 
 use std::cell::Cell;
-use std::io::Read;
+use std::io::{self, Read};
 use std::time::{Duration, Instant};
 
 use malyx_core::Gap;
@@ -42,6 +49,10 @@ pub trait Visitor {
     /// A file, complete unless a call to [`Visitor::gap`] follows for the same
     /// name.
     fn file(&mut self, name: &str, bytes: &[u8]);
+
+    /// A part of a document, such as its text or its styles. It is no file of
+    /// its own: a container is only looked for at its beginning.
+    fn part(&mut self, name: &str, bytes: &[u8]);
 
     /// Something that could not be read: the file `name`, or the container
     /// itself.
@@ -153,6 +164,15 @@ pub enum Container {
     Xz,
     /// Same as `Gzip`.
     Zstd,
+    /// Old Office documents, Outlook messages, MSI packages, and the macros of
+    /// new Office documents.
+    Compound,
+    /// Text documents, with objects written in hexadecimal.
+    Rtf,
+    /// A section of OneNote.
+    OneNote,
+    /// PDF documents, with their scripts and attached files.
+    Pdf,
     /// A ZIP placed after something else, such as the program that extracts it.
     ZipAtEnd,
     /// A 7z placed after something else, at this position.
@@ -167,7 +187,8 @@ impl Container {
         let mut all = Vec::from_iter(first);
         // The other formats are read until the end of the file, and complain
         // about what does not belong to them.
-        if first.is_none_or(|first| first == Self::SevenZip) {
+        let has_an_end = matches!(first, Some(Self::SevenZip | Self::Compound | Self::Pdf));
+        if first.is_none() || has_an_end {
             if zip::has_end(bytes) {
                 all.push(Self::ZipAtEnd);
             }
@@ -183,13 +204,17 @@ impl Container {
         !matches!(self, Self::ZipAtEnd | Self::SevenZipAt(_))
     }
 
-    fn at_start(bytes: &[u8]) -> Option<Self> {
+    /// What starts with the first byte, whatever follows.
+    pub fn at_start(bytes: &[u8]) -> Option<Self> {
         const START: &[(&[u8], Container)] = &[
             (b"PK\x03\x04", Container::Zip),
             (b"PK\x05\x06", Container::Zip),
             (b"PK\x07\x08PK\x03\x04", Container::Zip),
             (seven_zip::START, Container::SevenZip),
             (ar::START, Container::Ar),
+            (cfb::START, Container::Compound),
+            (rtf::START, Container::Rtf),
+            (one_note::START, Container::OneNote),
             (b"\x1F\x8B\x08", Container::Gzip),
             (b"\xFD7zXZ\0", Container::Xz),
             (b"\x28\xB5\x2F\xFD", Container::Zstd),
@@ -201,6 +226,8 @@ impl Container {
             Some(Self::Bzip2)
         } else if stream::is_tar(bytes) {
             Some(Self::Tar)
+        } else if pdf::is_pdf(bytes) {
+            Some(Self::Pdf)
         } else {
             None
         }
@@ -209,10 +236,17 @@ impl Container {
     /// Gives every file to `visitor`.
     pub fn open(self, bytes: &[u8], budget: &Budget, visitor: &mut dyn Visitor) {
         match self {
+            Self::ZipAtEnd if bytes.starts_with(cfb::START) || pdf::is_pdf(bytes) => {
+                zip::open_glued(bytes, budget, visitor);
+            }
             Self::Zip | Self::ZipAtEnd => zip::open(bytes, self.is_whole(), budget, visitor),
             Self::SevenZip => seven_zip::open(bytes, budget, visitor),
             Self::SevenZipAt(position) => seven_zip::open(&bytes[position..], budget, visitor),
             Self::Ar => ar::open(bytes, budget, visitor),
+            Self::Compound => cfb::open(bytes, budget, visitor),
+            Self::Rtf => rtf::open(bytes, budget, visitor),
+            Self::OneNote => one_note::open(bytes, budget, visitor),
+            Self::Pdf => pdf::open(bytes, budget, visitor),
             Self::Tar => stream::open_tar(bytes, budget, visitor),
             Self::Gzip | Self::Bzip2 | Self::Xz | Self::Zstd => {
                 stream::open_compressed(self, bytes, budget, visitor);
@@ -230,6 +264,27 @@ fn deliver(
     budget: &Budget,
     visitor: &mut dyn Visitor,
 ) -> bool {
+    read(
+        name,
+        reader,
+        announced,
+        budget,
+        visitor,
+        |bytes, visitor| {
+            visitor.file(name, bytes);
+        },
+    )
+}
+
+/// Same as [`deliver`], but `work` decides what to do with the content.
+fn read(
+    name: &str,
+    reader: &mut dyn Read,
+    announced: Option<u64>,
+    budget: &Budget,
+    visitor: &mut dyn Visitor,
+    work: impl FnOnce(&[u8], &mut dyn Visitor),
+) -> bool {
     if budget.exhausted().is_some() {
         return false;
     }
@@ -237,7 +292,7 @@ fn deliver(
     let mut content = Content::new(budget);
     let problem = content.fill(reader, announced);
     content.shrink();
-    visitor.file(name, &content.bytes);
+    work(&content.bytes, visitor);
     drop(content);
     if budget.exhausted().is_some() {
         return false;
@@ -246,6 +301,43 @@ fn deliver(
         visitor.gap(Some(name), gap);
     }
     true
+}
+
+/// Something that is decoded piece by piece.
+trait Source {
+    /// Adds the next piece to `chunk`, which is empty. Nothing is the end.
+    fn more(&mut self, chunk: &mut Vec<u8>) -> io::Result<()>;
+}
+
+/// Reads a [`Source`] as a file.
+struct Chunks<S> {
+    source: S,
+    chunk: Vec<u8>,
+    /// Bytes of `chunk` already given.
+    given: usize,
+}
+
+impl<S> Chunks<S> {
+    fn new(source: S) -> Self {
+        Self {
+            source,
+            chunk: vec![],
+            given: 0,
+        }
+    }
+}
+
+impl<S: Source> Read for Chunks<S> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self.given == self.chunk.len() {
+            self.given = 0;
+            self.chunk.clear();
+            self.source.more(&mut self.chunk)?;
+        }
+        let count = (&self.chunk[self.given..]).read(buffer)?;
+        self.given += count;
+        Ok(count)
+    }
 }
 
 /// Bytes that count in the budget.
@@ -319,5 +411,7 @@ fn damaged(error: impl std::fmt::Display) -> Gap {
     }
 }
 
+#[cfg(test)]
+mod document_tests;
 #[cfg(test)]
 mod tests;

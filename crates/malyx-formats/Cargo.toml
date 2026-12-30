@@ -12,17 +12,22 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+aes.workspace = true
 bzip2.workspace = true
 file-format.workspace = true
 flate2.workspace = true
 lzma-rust2.workspace = true
 malyx-core.workspace = true
+md-5.workspace = true
 memchr.workspace = true
 ruzstd.workspace = true
 sevenz-rust2.workspace = true
+sha2.workspace = true
 tar.workspace = true
+weezl.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+cfb.workspace = true
 lzma-rust2 = { workspace = true, features = ["encoder"] }
 sevenz-rust2 = { workspace = true, features = ["compress"] }

@@ -25,6 +25,7 @@ serde_json.workspace = true
 walkdir.workspace = true
 
 [dev-dependencies]
+cfb.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 zip.workspace = true

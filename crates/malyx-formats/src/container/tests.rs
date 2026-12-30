@@ -9,18 +9,22 @@ use super::*;
 
 const END: &[u8] = b"PK\x05\x06";
 
-const LIMIT: Duration = Duration::from_secs(60);
+pub(super) const LIMIT: Duration = Duration::from_secs(60);
 
 /// Everything that was found, in order.
 #[derive(Default)]
-struct Seen {
-    files: Vec<(String, Vec<u8>)>,
-    gaps: Vec<(Option<String>, Gap)>,
+pub(super) struct Seen {
+    pub(super) files: Vec<(String, Vec<u8>)>,
+    pub(super) gaps: Vec<(Option<String>, Gap)>,
 }
 
 impl Visitor for Seen {
     fn file(&mut self, name: &str, bytes: &[u8]) {
         self.files.push((name.to_owned(), bytes.to_vec()));
+    }
+
+    fn part(&mut self, name: &str, bytes: &[u8]) {
+        self.file(name, bytes);
     }
 
     fn gap(&mut self, name: Option<&str>, gap: Gap) {
@@ -52,12 +56,12 @@ fn open_within(bytes: &[u8], budget: &Budget) -> Seen {
     seen
 }
 
-fn open(bytes: &[u8]) -> Seen {
+pub(super) fn open(bytes: &[u8]) -> Seen {
     open_within(bytes, &Budget::new(LIMIT))
 }
 
 /// Opens a container that must be read without any problem.
-fn files(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+pub(super) fn files(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
     let seen = open(bytes);
     assert_eq!(seen.gaps, []);
     seen.files
@@ -83,7 +87,7 @@ fn zip_with(method: CompressionMethod, files: &[(String, Vec<u8>)]) -> Vec<u8> {
     writer.finish().unwrap().into_inner()
 }
 
-fn stored(name: &str, content: &[u8]) -> Vec<u8> {
+pub(super) fn stored(name: &str, content: &[u8]) -> Vec<u8> {
     zip_with(
         CompressionMethod::Stored,
         &[(name.to_owned(), content.to_vec())],
@@ -140,7 +144,7 @@ fn ar_header(name: &str, size: usize) -> Vec<u8> {
     format!("{name:<16}{:<12}{:<6}{:<6}{:<8}{size:<10}`\n", 0, 0, 0, 644).into_bytes()
 }
 
-fn damaged_gaps(seen: &Seen) -> usize {
+pub(super) fn damaged_gaps(seen: &Seen) -> usize {
     let gaps = seen.gaps.iter();
     gaps.filter(|(_, gap)| matches!(gap, Gap::Damaged { .. }))
         .count()
@@ -388,6 +392,9 @@ fn only_the_real_size_is_booked() {
             assert_eq!(self.0.memory.get() + bytes.len(), MEMORY);
             self.1 += 1;
         }
+        fn part(&mut self, _: &str, _: &[u8]) {
+            panic!("a file is expected");
+        }
         fn gap(&mut self, _: Option<&str>, gap: Gap) {
             panic!("{gap:?}");
         }
@@ -513,9 +520,14 @@ fn damaged_containers_never_stop_the_program() {
         xz(&tar_of(list)),
         zst(&tar_of(list)),
     ];
+    damage(&samples);
+}
+
+/// Opens many damaged copies of each sample.
+pub(super) fn damage(samples: &[Vec<u8>]) {
     let mut random = Random::new();
     let mut next = |limit| random.below(limit);
-    for sample in &samples {
+    for sample in samples {
         for _ in 0..150 {
             let mut bytes = sample.clone();
             for _ in 0..=next(4) {

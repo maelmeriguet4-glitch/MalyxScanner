@@ -38,9 +38,19 @@ const CONTAINER_MAGIC: &[&[u8]] = &[
 
 /// Reads the beginning of a file, and more when the format needs it.
 pub fn detect<R: Read + Seek>(mut reader: R) -> io::Result<FileType> {
-    let mut magic = Vec::with_capacity(4);
+    let mut magic = Vec::with_capacity(16);
     reader.seek(SeekFrom::Start(0))?;
-    reader.by_ref().take(4).read_to_end(&mut magic)?;
+    reader.by_ref().take(16).read_to_end(&mut magic)?;
+    if Container::at_start(&magic) == Some(Container::OneNote) {
+        // The library does not know this format.
+        return Ok(FileType {
+            name: "Microsoft OneNote".to_owned(),
+            media_type: "application/onenote".to_owned(),
+            extension: "one".to_owned(),
+            executable: false,
+            container: true,
+        });
+    }
 
     reader.seek(SeekFrom::Start(0))?;
     let format = FileFormat::from_reader(&mut reader)?;
@@ -81,13 +91,6 @@ pub fn suspicious_name(path: &Path, real: Option<&FileType>) -> Vec<Evidence> {
     let last = parts.next().unwrap_or_default();
     // Spaces push the real extension out of the window.
     let before = parts.next().unwrap_or_default().trim_end();
-    let hint = |id: &str, summary: String| Evidence {
-        id: id.into(),
-        strength: Strength::Hint,
-        summary,
-        inside: None,
-    };
-
     let mut found = Vec::new();
     if let Some(real) = real
         && real.executable
@@ -136,7 +139,48 @@ fn is_container(format: FileFormat, magic: &[u8]) -> bool {
     matches!(
         format.kind(),
         Kind::Archive | Kind::Compressed | Kind::Disk | Kind::Ebook | Kind::Package
-    ) || CONTAINER_MAGIC.contains(&magic)
+    ) || CONTAINER_MAGIC.iter().any(|start| magic.starts_with(start))
+}
+
+/// Documents, which have no reason to hold a program.
+pub fn is_document(file_type: &FileType) -> bool {
+    const MEDIA_TYPES: &[&str] = &[
+        "application/msword",
+        "application/onenote",
+        "application/pdf",
+        "application/rtf",
+        "application/vnd.ms-excel",
+        "application/vnd.ms-powerpoint",
+        "application/vnd.ms-publisher",
+        "application/vnd.oasis.opendocument.",
+        "application/vnd.openxmlformats-officedocument.",
+    ];
+    let starts = |start: &&str| file_type.media_type.starts_with(*start);
+    MEDIA_TYPES.iter().any(starts)
+}
+
+/// Looks at a file found inside a document. Attackers ask to open it, because
+/// mail services block programs but not documents.
+pub fn program_in_document(name: &str, real: &FileType) -> Option<Evidence> {
+    let name = name.trim_end_matches(['.', ' ']).to_lowercase();
+    let extension = name.rsplit_once('.').map_or("", |(_, last)| last);
+    let summary = if real.executable {
+        format!("A document holds this program ({}).", real.name)
+    } else if RUNNABLE_EXTENSIONS.contains(&extension) {
+        format!("A document holds this .{extension} file, which runs when it is opened.")
+    } else {
+        return None;
+    };
+    Some(hint("malyx/program-in-document", summary))
+}
+
+fn hint(id: &str, summary: String) -> Evidence {
+    Evidence {
+        id: id.into(),
+        strength: Strength::Hint,
+        summary,
+        inside: None,
+    }
 }
 
 #[cfg(test)]
@@ -208,6 +252,22 @@ mod tests {
             names("invoice_\u{202E}fdp.exe", &text),
             ["malyx/reversed-name"]
         );
+    }
+
+    #[test]
+    fn programs_in_documents_are_reported() {
+        let text = detect_bytes(b"hello");
+        let id = |name, real| program_in_document(name, real).map(|evidence| evidence.id);
+        let found = Some("malyx/program-in-document".to_owned());
+        let program = detect_bytes(&pe());
+        assert_eq!(id("object 1", &program), found);
+        assert_eq!(id("Invoice.JS", &text), found);
+        assert_eq!(id("word/document.xml", &text), None);
+        assert_eq!(id("js", &text), None);
+
+        assert!(is_document(&detect_bytes(b"%PDF-1.7")));
+        assert!(is_document(&detect_bytes(b"{\\rtf1 }")));
+        assert!(!is_document(&detect_bytes(b"PK\x05\x06")));
     }
 
     #[test]
