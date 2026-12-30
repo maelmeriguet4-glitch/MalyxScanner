@@ -150,13 +150,13 @@ malicious, or if more than 0.5 % need a review.
 |---|---:|---:|---:|---:|---:|
 | Windows: System32, Git, PowerShell, Windows Kits | 43,292 | 517,885 | 0 | 0 | 72 |
 | Linux: `/usr/bin`, `/usr/lib`, `/usr/share`, `/etc` | 199,984 | 536,948 | 0 | 0 | 32 |
-| Documents: test files of Apache POI, PDFBox and Tika, and of 29 Python libraries | 16,620 | 70,563 | 0 | 3 | 150 |
+| Documents: test files of Apache POI, PDFBox and Tika, and of 29 Python libraries | 16,620 | 70,563 | 0 | 3 | 153 |
 
 The three documents to review do hold a program or a shortcut: the answer is right.
 
 "Incomplete" files are in formats that are not opened yet, or cannot be read. Before
 archives were opened, there were 1,535 of them on Windows and 16,606 on Linux. Many of the
-150 documents were damaged or locked on purpose by the authors of these tests.
+153 documents were damaged or locked on purpose by the authors of these tests.
 
 On Windows, 11,440 programs have a valid signature, 1,020 have none, and 6 have one that
 Windows does not trust.

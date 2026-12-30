@@ -520,7 +520,12 @@ fn files_added_to_onenote_pages_are_found() {
         let mark = b"\xE7\x16\xE3\xBD\x65\x26\x11\x45\xA4\xC4\x8D\x4D\x0B\x7A\x9E\xAC";
         [mark, &length.to_le_bytes()[..], &[0; 12], content].concat()
     };
-    let start = b"\xE4\x52\x5C\x7B\x8C\xD8\xA7\x4D\xAE\xB1\x53\x78\xD0\x29\x96\xD3";
+    let start = [
+        b"\xE4\x52\x5C\x7B\x8C\xD8\xA7\x4D\xAE\xB1\x53\x78\xD0\x29\x96\xD3",
+        &[0; 32][..],
+        b"\x3F\xDD\x9A\x10\x1B\x91\xF5\x49\xA5\xD0\x17\x91\xED\xC8\xAE\xD8",
+    ]
+    .concat();
     let page = [&start[..], b"text", &file(b"first", 5), &file(b"second", 6)].concat();
     let seen = open(&page);
     assert_eq!(seen.gaps, []);
@@ -531,6 +536,10 @@ fn files_added_to_onenote_pages_are_found() {
     let seen = open(&cut);
     assert_eq!(content(&seen, "attached file 1"), b"cut");
     assert_eq!(seen.gaps.len(), 1);
+
+    // The format of the web version is not read.
+    let other = [&start[..16], &[1; 100]].concat();
+    assert_eq!(open(&other).gaps, [(None, Gap::ContentNotExtracted)]);
 }
 
 #[test]

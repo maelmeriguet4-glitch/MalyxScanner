@@ -372,6 +372,8 @@ mod tests {
         assert_eq!(analysis.evidence[0].inside.as_deref(), Some("object 1"));
 
         let mut page = b"\xE4\x52\x5C\x7B\x8C\xD8\xA7\x4D\xAE\xB1\x53\x78\xD0\x29\x96\xD3".to_vec();
+        page.extend([0; 32]);
+        page.extend(b"\x3F\xDD\x9A\x10\x1B\x91\xF5\x49\xA5\xD0\x17\x91\xED\xC8\xAE\xD8");
         page.extend(b"\xE7\x16\xE3\xBD\x65\x26\x11\x45\xA4\xC4\x8D\x4D\x0B\x7A\x9E\xAC");
         page.extend((program.len() as u64).to_le_bytes());
         page.extend([0; 12]);

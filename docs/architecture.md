@@ -142,7 +142,8 @@ pieces. Malyx undoes this before applying the rules. The limits are those of arc
   offline, so a certificate cancelled recently may still be accepted.
 - RAR, CAB and disk images are reported as "incomplete", because their content is not
   opened yet. So are the rare ZIP files that use LZMA or PPMd, old Excel files with Excel
-  4.0 macros, and PDF files encrypted with a certificate.
+  4.0 macros, OneNote files downloaded from its web version, and PDF files encrypted with
+  a certificate.
 - Scripts are only searched for known texts. One that is written to be unreadable can
   escape the rules.
 - Office documents saved as a single XML or MHT file are scanned as they are, and
