@@ -108,6 +108,8 @@ struct Document {
     protection: Option<Protection>,
     /// It is encrypted, and needs a password.
     is_locked: bool,
+    /// Bytes that can still be read to find the objects.
+    effort: usize,
 }
 
 struct Stream {
@@ -126,32 +128,56 @@ enum Note {
 }
 
 impl Document {
+    /// Returns `false` when objects that overlap make the reading too long.
+    fn spend(&mut self, bytes: usize) -> bool {
+        let left = self.effort.checked_sub(bytes);
+        self.effort = left.unwrap_or(0);
+        left.is_some()
+    }
+
     /// Finds whether the document is encrypted, and how to decrypt it if it
     /// needs no password.
     fn find_protection(&mut self, bytes: &[u8], budget: &Budget) {
-        self.protection = trailers(bytes)
-            .chain(objects(bytes).map(|start| start + 3))
-            .take_while(|_| budget.exhausted().is_none())
-            .find_map(|position| {
-                let dictionary = walk(bytes, position, &mut |_| {});
-                let encryption = dictionary.encryption?;
-                self.is_locked = true;
-                let settings = match encryption {
-                    Encryption::Here(position) => position,
-                    Encryption::In(object) => find_object(bytes, object)?,
-                };
-                Protection::new(bytes, settings, &dictionary.id)
-            });
+        self.effort = effort(bytes);
+        let objects = objects(bytes).map(|start| start + 3);
+        for position in trailers(bytes).chain(objects) {
+            let dictionary = walk(bytes, position, false, &mut |_| {});
+            if budget.exhausted().is_some() || !self.spend(dictionary.end - position) {
+                return;
+            }
+            let settings = match dictionary.encryption {
+                Some(Encryption::Here(position)) => Some(position),
+                Some(Encryption::In(object)) => {
+                    // The whole document is searched.
+                    if !self.spend(bytes.len()) {
+                        return;
+                    }
+                    find_object(bytes, object)
+                }
+                None => continue,
+            };
+            self.is_locked = true;
+            self.protection =
+                settings.and_then(|settings| Protection::new(bytes, settings, &dictionary.id));
+            if self.protection.is_some() {
+                return;
+            }
+        }
     }
 
     /// Reads all the objects, and keeps their streams for later. Returns
     /// `false` when everything must stop.
     fn read_objects(&mut self, bytes: &[u8], budget: &Budget, visitor: &mut dyn Visitor) -> bool {
+        self.effort = effort(bytes);
         for start in objects(bytes) {
             let position = start + 3;
             let object = object_before(bytes, start).unwrap_or_default();
             let dictionary = self.read_object(bytes, position, Some(object), budget, visitor);
             if budget.exhausted().is_some() {
+                return false;
+            }
+            if !self.spend(dictionary.end - position) {
+                visitor.gap(None, Gap::TooMuchContent);
                 return false;
             }
             self.is_locked |= dictionary.encryption.is_some();
@@ -205,6 +231,7 @@ impl Document {
             budget,
             visitor,
             |objects, visitor| {
+                self.effort = self.effort.saturating_add(2 * objects.len());
                 // It starts with the number and the position of each object.
                 let mut lexer = Lexer::new(objects, 0);
                 let mut read_number = || match lexer.next() {
@@ -216,8 +243,12 @@ impl Document {
                         break;
                     };
                     let position = position.saturating_add(dictionary.first.unwrap_or(0));
-                    self.read_object(objects, position, None, budget, visitor);
+                    let read = self.read_object(objects, position, None, budget, visitor);
                     if budget.exhausted().is_some() {
+                        break;
+                    }
+                    if !self.spend(read.end - position) {
+                        visitor.gap(Some(&name), Gap::TooMuchContent);
                         break;
                     }
                 }
@@ -236,7 +267,8 @@ impl Document {
     ) -> Dictionary {
         let protection = self.protection.as_ref().zip(object);
         let is_locked = self.is_locked && self.protection.is_none();
-        let dictionary = walk(bytes, position, &mut |event| match event {
+        let only_one = object.is_none();
+        let dictionary = walk(bytes, position, only_one, &mut |event| match event {
             Event::Token(token) => {
                 let output = &mut self.structure.bytes;
                 match token {
@@ -352,7 +384,7 @@ impl Document {
             if budget.exhausted().is_some() {
                 return;
             }
-            let mut dictionary = walk(bytes, position, &mut |_| {});
+            let mut dictionary = walk(bytes, position, false, &mut |_| {});
             if let Some(filter) = dictionary.filter_object {
                 dictionary.filters = filters_of_object(bytes, filter);
             }
@@ -391,6 +423,12 @@ impl Document {
         }
         self.contents.flush("objects", budget, visitor);
     }
+}
+
+/// Bytes that can be read to find the objects. They do not overlap in an honest
+/// document, but wrong words inside pictures can look like the start of one.
+fn effort(bytes: &[u8]) -> usize {
+    bytes.len().saturating_mul(10).max(1024 * 1024)
 }
 
 /// Something that must not be mixed with the rest.
@@ -491,6 +529,8 @@ fn filters_of_object(bytes: &[u8], object: u32) -> Vec<(Vec<u8>, Parameters)> {
 /// What a dictionary says about the stream that follows it.
 #[derive(Default)]
 struct Dictionary {
+    /// Where the reading stopped.
+    end: usize,
     /// Where the stream starts, if there is one.
     content: Option<usize>,
     length: Option<usize>,
@@ -582,10 +622,12 @@ struct Level<'a> {
     files: Vec<u32>,
 }
 
-/// Reads one object, from the byte that follows the word "obj".
+/// Reads one object, from the byte that follows the word "obj". `only_one`
+/// stops after one value, when nothing marks the end of the object.
 fn walk<'a>(
     bytes: &'a [u8],
     position: usize,
+    only_one: bool,
     on_event: &mut dyn FnMut(Event<'_, 'a>),
 ) -> Dictionary {
     let mut dictionary = Dictionary::default();
@@ -724,12 +766,16 @@ fn walk<'a>(
             token,
             Token::CloseDictionary | Token::CloseArray | Token::Text(_)
         );
-        // Only a stream can follow.
-        if is_closed && levels.is_empty() && !matches!(lexer.peek(), Some(Token::Word(b"stream"))) {
+        if levels.is_empty() && (is_closed || only_one) {
+            // Only a stream can follow.
+            if !only_one && matches!(lexer.next(), Some(Token::Word(b"stream"))) {
+                dictionary.content = Some(after_line(bytes, lexer.position));
+            }
             break;
         }
     }
 
+    dictionary.end = lexer.position.max(position);
     for (filter, parameters) in dictionary.filters.iter_mut().zip(parameters) {
         filter.1 = parameters;
     }
@@ -802,10 +848,6 @@ impl<'a> Lexer<'a> {
         Self { bytes, position }
     }
 
-    fn peek(&self) -> Option<Token<'a>> {
-        Self::new(self.bytes, self.position).next()
-    }
-
     pub(super) fn next(&mut self) -> Option<Token<'a>> {
         self.skip_spaces();
         let rest = self.bytes.get(self.position..)?;
@@ -819,13 +861,19 @@ impl<'a> Lexer<'a> {
                 (1 + end, Token::Name(decode_name(&rest[..end.min(WORD)])))
             }
             [b'(', rest @ ..] => {
-                let end = text_end(rest)?;
+                let Some(end) = text_end(rest) else {
+                    self.position = self.bytes.len();
+                    return None;
+                };
                 let hexadecimal = false;
                 let raw = &rest[..end];
                 (end + 2, Token::Text(Text { raw, hexadecimal }))
             }
             [b'<', rest @ ..] => {
-                let end = memchr(b'>', rest)?;
+                let Some(end) = memchr(b'>', rest) else {
+                    self.position = self.bytes.len();
+                    return None;
+                };
                 let hexadecimal = true;
                 let raw = &rest[..end];
                 (end + 2, Token::Text(Text { raw, hexadecimal }))

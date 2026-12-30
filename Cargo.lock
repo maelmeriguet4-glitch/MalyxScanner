@@ -1458,6 +1458,7 @@ name = "malyx-cli"
 version = "4.0.0-alpha.0"
 dependencies = [
  "anyhow",
+ "cfb",
  "clap",
  "malyx-core",
  "malyx-rules",

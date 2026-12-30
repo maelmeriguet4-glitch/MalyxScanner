@@ -61,6 +61,51 @@ fn malware_inside_an_archive_is_found() {
     assert!(text.contains("1 file inside"), "{text}");
 }
 
+/// The words are cut in two, for the same reason as above.
+#[test]
+fn trapped_documents_need_a_review() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = [
+        "Attribute VB_Name = \"ThisDocument\"\r\nSub AutoOpen()\r\n",
+        "CreateObject(\"WScript",
+        ".Shell\").Run \"power",
+        "shell calc\"\r\nEnd Sub\r\n",
+    ]
+    .concat();
+    let mut word = cfb::create(folder.path().join("letter.doc")).unwrap();
+    word.create_storage_all("Macros/VBA").unwrap();
+    word.create_stream("Macros/VBA/ThisDocument")
+        .unwrap()
+        .write_all(&compressed(source.as_bytes()))
+        .unwrap();
+    word.flush().unwrap();
+    // The word "Launch" is not written in clear.
+    let pdf =
+        "%PDF-1.7\n1 0 obj << /S /L#61unch /Win << /F <636D642E657865> /P (calc) >> >> endobj";
+    fs::write(folder.path().join("invoice.pdf"), pdf).unwrap();
+
+    for (name, rule, place) in [
+        ("letter.doc", "malyx_macro_runs_a_program", "in macros.bas"),
+        ("invoice.pdf", "malyx_pdf_runs_a_program", "in structure"),
+    ] {
+        let output = malyx(folder.path(), &["scan", name]);
+        assert_eq!(output.status.code(), Some(3));
+        let text = text(&output);
+        assert!(text.contains(rule), "{text}");
+        assert!(text.contains(place), "{text}");
+    }
+}
+
+/// A macro in the format of Office, but where nothing is really made shorter.
+fn compressed(source: &[u8]) -> Vec<u8> {
+    let letters: Vec<u8> = source
+        .chunks(8)
+        .flat_map(|letters| [&[0], letters].concat())
+        .collect();
+    let header = 0xB000 | u16::try_from(letters.len() - 1).unwrap();
+    [&[1][..], &header.to_le_bytes(), &letters].concat()
+}
+
 #[test]
 fn a_missing_file_exits_with_4() {
     let folder = tempfile::tempdir().unwrap();

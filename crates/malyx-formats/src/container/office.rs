@@ -167,8 +167,11 @@ pub(super) fn decompress(mut content: &[u8], chunk: &mut Vec<u8>) {
             let Some(start) = chunk.len().checked_sub(distance) else {
                 return;
             };
-            for position in start..start + length {
-                chunk.push(chunk[position]);
+            // The copy can overlap what it writes: it is then a repetition.
+            let end = chunk.len() + length;
+            while chunk.len() < end {
+                let size = (chunk.len() - start).min(end - chunk.len());
+                chunk.extend_from_within(start..start + size);
             }
         }
     }

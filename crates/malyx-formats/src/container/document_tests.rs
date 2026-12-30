@@ -515,6 +515,23 @@ impl Visitor for Counter {
 }
 
 #[test]
+fn objects_that_overlap_are_not_read_forever() {
+    // Each text is never closed, so it goes until the end.
+    let texts = [&b"%PDF-1.7\n"[..], &b"1 0 obj (".repeat(1_000_000)].concat();
+    // All the objects are at the same place.
+    let objects = b"1 0 ".repeat(1_000_000);
+    let objects = pdf(&[&pdf_stream("/N 1000000 /First 0", &objects)]);
+    let dictionaries = [&b"1 0 "[..], &b"<< /A ".repeat(100)].concat().repeat(5000);
+    let dictionaries = pdf(&[&pdf_stream("/N 1000000 /First 4", &dictionaries)]);
+    for bytes in [texts, objects, dictionaries] {
+        let start = Instant::now();
+        let seen = open(&bytes);
+        assert!(start.elapsed() < Duration::from_secs(30));
+        assert!(seen.gaps.iter().all(|(_, gap)| *gap == Gap::TooMuchContent));
+    }
+}
+
+#[test]
 fn unreadable_streams_are_reported() {
     let wrong = pdf(&[&pdf_stream(
         "/Filter /FlateDecode",
