@@ -1,20 +1,28 @@
 use std::fs::File;
 use std::io::{self, Read};
-use std::ops::Deref;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
+use std::time::Duration;
+
+use malyx_sys::MappedFile;
 
 /// Files up to this size are copied into memory. It is simpler, safe if
 /// another program truncates the file, and faster than mapping it.
 const COPY_LIMIT: u64 = 32 * 1024 * 1024;
 
+/// How often the memory of a mapped file is given back while it is read.
+const RELEASE_EVERY: Duration = Duration::from_millis(100);
+
 /// The bytes of an open file.
+#[derive(Debug)]
 pub(crate) enum Content {
     Copied(Vec<u8>),
-    Mapped(memmap2::Mmap),
+    Mapped(MappedFile),
 }
 
 impl Content {
-    pub(crate) fn read(file: &File) -> io::Result<Self> {
-        let announced = file.metadata()?.len();
+    /// `announced` is the size given by the system.
+    pub(crate) fn read(file: &File, announced: u64) -> io::Result<Self> {
         if announced <= COPY_LIMIT {
             // The announced size cannot be trusted: files under /proc say 0.
             // One byte over the limit tells a bigger file from one that fits.
@@ -23,51 +31,56 @@ impl Content {
             if bytes.len() as u64 <= COPY_LIMIT {
                 return Ok(Self::Copied(bytes));
             }
+            if announced < bytes.len() as u64 {
+                // Endless, or growing while it is read.
+                return Err(io::Error::other("the file is bigger than announced"));
+            }
         }
-        map(file).map(Self::Mapped)
+        let size = usize::try_from(announced).map_err(io::Error::other)?;
+        MappedFile::new(file, size).map(Self::Mapped)
     }
-}
 
-/// Maps a big file, so that its size does not count as memory in use.
-///
-/// The mapping is read-only and shared. The one YARA-X would create is
-/// copy-on-write, for which Windows reserves memory for the whole file.
-#[allow(unsafe_code)]
-fn map(file: &File) -> io::Result<memmap2::Mmap> {
-    // SAFETY: the bytes are only read, and no reference outlives the mapping.
-    // What remains is another program changing the file meanwhile:
-    // - changed bytes only affect the result, and the caller checks for that;
-    // - a truncated file can stop this process, which is why scans will run in
-    //   a separate worker process (docs/architecture.md).
-    unsafe { memmap2::Mmap::map(file) }
-}
-
-impl Deref for Content {
-    type Target = [u8];
-
-    fn deref(&self) -> &[u8] {
-        match self {
-            Self::Copied(bytes) => bytes,
-            Self::Mapped(bytes) => bytes,
-        }
+    /// Gives the bytes to `work`. The parts of a big file that were already
+    /// read do not stay in memory.
+    pub(crate) fn with<T>(&self, work: impl FnOnce(&[u8]) -> T) -> T {
+        let mapped = match self {
+            Self::Copied(bytes) => return work(bytes),
+            Self::Mapped(mapped) => mapped,
+        };
+        thread::scope(|scope| {
+            let (working, finished) = mpsc::channel::<()>();
+            scope.spawn(move || {
+                // Ends as soon as `working` disappears, even after a panic.
+                while finished.recv_timeout(RELEASE_EVERY) == Err(RecvTimeoutError::Timeout) {
+                    mapped.release();
+                }
+            });
+            let result = work(mapped);
+            drop(working);
+            result
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
-
     use super::*;
 
     #[test]
     fn small_files_are_copied_and_big_ones_are_mapped() {
         for (size, mapped) in [(0, false), (COPY_LIMIT, false), (COPY_LIMIT + 1, true)] {
-            let mut file = tempfile::tempfile().unwrap();
+            let file = tempfile::tempfile().unwrap();
             file.set_len(size).unwrap();
-            file.flush().unwrap();
-            let content = Content::read(&file).unwrap();
-            assert_eq!(content.len() as u64, size);
+            let content = Content::read(&file, size).unwrap();
+            assert_eq!(content.with(<[u8]>::len) as u64, size);
             assert_eq!(matches!(content, Content::Mapped(_)), mapped, "{size}");
         }
+    }
+
+    #[test]
+    fn a_file_that_grew_beyond_the_limit_is_refused() {
+        let file = tempfile::tempfile().unwrap();
+        file.set_len(COPY_LIMIT + 10).unwrap();
+        assert!(Content::read(&file, 5).is_err());
     }
 }

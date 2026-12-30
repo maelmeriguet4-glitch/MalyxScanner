@@ -4,7 +4,8 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -93,6 +94,109 @@ fn a_folder_reports_every_file_and_the_worst_verdict_wins() {
     } else {
         assert_eq!(output.status.code(), Some(4));
     }
+}
+
+#[test]
+fn the_process_that_opens_files_has_no_right() {
+    let folder = tempfile::tempdir().unwrap();
+    let output = malyx(folder.path(), &["self-test"]);
+    let text = text(&output);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(text.matches("refused").count(), 5, "{text}");
+}
+
+/// A hostile file can stop the analysis process. The file must then be
+/// "incomplete", and the next ones must still be scanned.
+#[test]
+fn a_crash_only_costs_the_result_of_one_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let rules = folder.path().join("rules");
+    let files = folder.path().join("files");
+    fs::create_dir(&rules).unwrap();
+    fs::create_dir(&files).unwrap();
+    // Never ends on the first file, which leaves time to stop the process.
+    fs::write(
+        rules.join("slow.yar"),
+        "rule slow { condition: uint8(0) == 0x31 and for all i in (0..100000000000) : (i >= 0) }",
+    )
+    .unwrap();
+    fs::write(files.join("1"), "1").unwrap();
+    fs::write(files.join("2"), "2").unwrap();
+
+    let scan = Command::new(env!("CARGO_BIN_EXE_malyx"))
+        .current_dir(folder.path())
+        .args(["scan", "files", "--rules", "rules", "--json"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    while !stop_worker_of(scan.id()) {
+        assert!(start.elapsed() < Duration::from_secs(60), "no worker found");
+    }
+    let output = scan.wait_with_output().unwrap();
+    let text = text(&output);
+    assert_eq!(output.status.code(), Some(4), "{text}");
+    let lines: Vec<Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(
+        lines[0]["report"]["coverage"]["gaps"][0]["kind"],
+        "worker_stopped"
+    );
+    assert_eq!(lines[1]["report"]["verdict"], "no_threat_found");
+}
+
+/// Stops the worker once it is busy with the slow rule.
+#[cfg(target_os = "linux")]
+fn stop_worker_of(parent: u32) -> bool {
+    let children = fs::read_to_string(format!("/proc/{parent}/task/{parent}/children")).unwrap();
+    let Some(worker) = children.split_whitespace().next() else {
+        return false;
+    };
+    // Time spent computing, in hundredths of a second.
+    let stat = fs::read_to_string(format!("/proc/{worker}/stat")).unwrap();
+    let busy: u64 = stat.split(' ').nth(13).unwrap().parse().unwrap();
+    busy > 200
+        && Command::new("kill")
+            .args(["-9", worker])
+            .status()
+            .unwrap()
+            .success()
+}
+
+#[cfg(windows)]
+fn stop_worker_of(parent: u32) -> bool {
+    let script = format!(
+        "$w = Get-CimInstance Win32_Process -Filter 'ParentProcessId={parent}'; \
+         if ($w -and $w.UserModeTime -gt 20000000) {{ \
+         Stop-Process -Force -ErrorAction Stop -Id $w.ProcessId; 'stopped' }}"
+    );
+    let output = Command::new("powershell")
+        .args(["-NoProfile", "-Command", &script])
+        .output()
+        .unwrap();
+    text(&output).contains("stopped")
+}
+
+#[test]
+fn sarif_lists_what_was_found_and_what_was_not_analysed() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(folder.path().join("invoice.pdf.exe"), "hello").unwrap();
+    fs::write(folder.path().join("archive.zip"), b"PK\x03\x04").unwrap();
+    let output = malyx(folder.path(), &["scan", ".", "--sarif"]);
+    assert_eq!(output.status.code(), Some(3));
+    let document: Value = serde_json::from_str(&text(&output)).unwrap();
+    let run = &document["runs"][0];
+    let result = &run["results"][0];
+    assert_eq!(result["ruleId"], "malyx/double-extension");
+    assert_eq!(result["level"], "warning");
+    assert_eq!(
+        result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+        "./invoice.pdf.exe"
+    );
+    let notifications = &run["invocations"][0]["toolExecutionNotifications"];
+    assert_eq!(notifications.as_array().unwrap().len(), 1);
 }
 
 #[cfg(unix)]

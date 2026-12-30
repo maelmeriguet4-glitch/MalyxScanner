@@ -1,0 +1,369 @@
+use std::ffi::{OsString, c_void};
+use std::fs::File;
+use std::io::{self, PipeReader, PipeWriter, Read, Write};
+use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+use std::path::Path;
+use std::ptr;
+
+use windows_sys::Win32::Foundation::{
+    DuplicateHandle, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0,
+};
+use windows_sys::Win32::Security::Isolation::DeriveAppContainerSidFromAppContainerName;
+use windows_sys::Win32::Security::{FreeSid, PSID, SECURITY_CAPABILITIES};
+use windows_sys::Win32::Storage::FileSystem::FILE_GENERIC_READ;
+use windows_sys::Win32::System::JobObjects::{
+    CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject, TerminateJobObject,
+};
+use windows_sys::Win32::System::Threading::{
+    CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DETACHED_PROCESS, DeleteProcThreadAttributeList,
+    EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess, GetExitCodeProcess,
+    InitializeProcThreadAttributeList, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+    PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+    PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW, UpdateProcThreadAttribute,
+    WaitForSingleObject,
+};
+use windows_sys::core::w;
+
+use super::{check, wide};
+use crate::{Isolation, WORKER_MEMORY_LIMIT};
+
+/// Time given to a worker to end by itself.
+const END_MS: u32 = 2_000;
+
+/// The restrictions put in place by [`WorkerProcess::spawn`].
+pub(super) fn isolation() -> Isolation {
+    Isolation {
+        active: vec![
+            "AppContainer without any permission".into(),
+            "no other program can be started".into(),
+            format!("memory limit of {} MB", WORKER_MEMORY_LIMIT / (1024 * 1024)),
+        ],
+        missing: vec![],
+    }
+}
+
+/// The worker process, seen from the program that starts it.
+#[derive(Debug)]
+pub struct WorkerProcess {
+    process: OwnedHandle,
+    /// Closing it ends the worker, so the worker cannot outlive this program.
+    job: OwnedHandle,
+    requests: PipeWriter,
+    answers: PipeReader,
+}
+
+impl WorkerProcess {
+    /// Starts `program` in a container without any permission: no file of the
+    /// user, no network, no other program.
+    pub fn spawn(program: &Path, argument: &str) -> io::Result<Self> {
+        let (their_input, requests) = io::pipe()?;
+        let (answers, their_output) = io::pipe()?;
+        let their_input = inheritable(their_input.into())?;
+        let their_output = inheritable(their_output.into())?;
+        let job = limited_job()?;
+        let container = ContainerId::new()?;
+
+        // The lists below hold addresses: these variables must stay in place
+        // until the process is created.
+        let inherited = [raw(&their_input), raw(&their_output)];
+        let jobs = [raw(&job)];
+        let permissions = SECURITY_CAPABILITIES {
+            AppContainerSid: container.0,
+            Capabilities: ptr::null_mut(),
+            CapabilityCount: 0,
+            Reserved: 0,
+        };
+        let mut attributes = Attributes::new(3)?;
+        attributes.set(PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &inherited)?;
+        attributes.set(PROC_THREAD_ATTRIBUTE_JOB_LIST, &jobs)?;
+        attributes.set(PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &permissions)?;
+
+        let process = create(program, argument, &inherited, &attributes)?;
+        Ok(Self {
+            process,
+            job,
+            requests,
+            answers,
+        })
+    }
+
+    /// Where the answers of the worker arrive.
+    pub fn reader(&self) -> io::Result<impl Read + Send + 'static> {
+        self.answers.try_clone()
+    }
+
+    /// Where requests are written.
+    pub fn writer(&self) -> impl Write {
+        &self.requests
+    }
+
+    /// Lets the worker read an open file, and nothing else about it.
+    #[allow(unsafe_code)]
+    pub fn send_file(&self, file: &File) -> io::Result<()> {
+        let mut theirs: HANDLE = ptr::null_mut();
+        // SAFETY: the three handles are open, and `theirs` is a valid place to
+        // write the new one, which belongs to the worker.
+        check(unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                file.as_raw_handle(),
+                raw(&self.process),
+                &mut theirs,
+                FILE_GENERIC_READ,
+                0,
+                0,
+            )
+        })?;
+        (&self.requests).write_all(&(theirs as u64).to_le_bytes())
+    }
+
+    /// Stops the worker and tells how it ended.
+    ///
+    /// Without `kill`, it gets a short time to end by itself.
+    #[allow(unsafe_code)]
+    pub fn end(self, kill: bool) -> String {
+        let mut code = 0;
+        // SAFETY: both handles are open, and `code` is a valid place to write.
+        let known = unsafe {
+            if kill {
+                TerminateJobObject(raw(&self.job), 1);
+            }
+            WaitForSingleObject(raw(&self.process), END_MS) == WAIT_OBJECT_0
+                && GetExitCodeProcess(raw(&self.process), &mut code) != 0
+        };
+        if known {
+            format!("exit code {code:#x}")
+        } else {
+            "it did not end by itself".into()
+        }
+    }
+}
+
+/// The program that started this worker, seen from the worker.
+#[derive(Debug)]
+pub struct Channel {
+    requests: File,
+    answers: File,
+}
+
+impl Channel {
+    /// Connects to the program that started this process.
+    pub fn to_parent() -> io::Result<Self> {
+        Ok(Self {
+            requests: io::stdin().as_handle().try_clone_to_owned()?.into(),
+            answers: io::stdout().as_handle().try_clone_to_owned()?.into(),
+        })
+    }
+
+    /// Receives an open file.
+    #[allow(unsafe_code)]
+    pub fn receive_file(&mut self) -> io::Result<File> {
+        let mut handle = [0; 8];
+        self.requests.read_exact(&mut handle)?;
+        // SAFETY: the parent has just created this handle for this process and
+        // gives it only once.
+        Ok(unsafe { File::from_raw_handle(u64::from_le_bytes(handle) as RawHandle) })
+    }
+}
+
+impl Read for Channel {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.requests.read(buffer)
+    }
+}
+
+impl Write for Channel {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        self.answers.write(buffer)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.answers.flush()
+    }
+}
+
+#[allow(unsafe_code)]
+fn create(
+    program: &Path,
+    argument: &str,
+    [input, output]: &[HANDLE; 2],
+    attributes: &Attributes,
+) -> io::Result<OwnedHandle> {
+    let system = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    // The only variable that Windows itself needs. Two zeros end the list.
+    let mut environment = OsString::from("SystemRoot=");
+    environment.push(&system);
+    let mut environment = wide(environment);
+    environment.push(0);
+    // The container has no access to the current folder of the user.
+    let folder = wide(Path::new(&system).join("System32"));
+    let mut command = OsString::from("\"");
+    command.push(program);
+    command.push("\" ");
+    command.push(argument);
+    let mut command = wide(command);
+    let program = wide(program);
+
+    let mut startup = STARTUPINFOEXW::default();
+    startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    startup.StartupInfo.hStdInput = *input;
+    startup.StartupInfo.hStdOutput = *output;
+    startup.lpAttributeList = attributes.pointer();
+    let mut created = PROCESS_INFORMATION::default();
+    // SAFETY: every text ends with a zero, every pointer refers to a variable
+    // that lives until the end of this function, and `cb` announces the
+    // extended structure that EXTENDED_STARTUPINFO_PRESENT promises.
+    check(unsafe {
+        CreateProcessW(
+            program.as_ptr(),
+            command.as_mut_ptr(),
+            ptr::null(),
+            ptr::null(),
+            1,
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | DETACHED_PROCESS,
+            environment.as_ptr().cast(),
+            folder.as_ptr(),
+            &raw const startup.StartupInfo,
+            &mut created,
+        )
+    })?;
+    // SAFETY: the call succeeded, so both handles are open and ours.
+    unsafe {
+        drop(owned(created.hThread));
+        Ok(owned(created.hProcess))
+    }
+}
+
+/// A group that ends with this program, holds one process and limits its
+/// memory.
+#[allow(unsafe_code)]
+fn limited_job() -> io::Result<OwnedHandle> {
+    // SAFETY: both arguments are optional.
+    let job = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
+    if job.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: just created.
+    let job = unsafe { owned(job) };
+
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION
+        | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+        | JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+    limits.BasicLimitInformation.ActiveProcessLimit = 1;
+    limits.ProcessMemoryLimit = WORKER_MEMORY_LIMIT;
+    // SAFETY: the pointer and the size describe the same local variable, of
+    // the type that this information class expects.
+    check(unsafe {
+        SetInformationJobObject(
+            raw(&job),
+            JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(),
+            size_of_val(&limits) as u32,
+        )
+    })?;
+    Ok(job)
+}
+
+/// Identity of the container. It is computed from a name: nothing is created
+/// or left on the computer.
+struct ContainerId(PSID);
+
+impl ContainerId {
+    #[allow(unsafe_code)]
+    fn new() -> io::Result<Self> {
+        let mut id: PSID = ptr::null_mut();
+        // SAFETY: the name ends with a zero, and `id` is a valid place to write.
+        let result =
+            unsafe { DeriveAppContainerSidFromAppContainerName(w!("Malyx.Worker"), &mut id) };
+        if result < 0 {
+            return Err(io::Error::from_raw_os_error(result));
+        }
+        Ok(Self(id))
+    }
+}
+
+impl Drop for ContainerId {
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        // SAFETY: allocated by the system in `new`, and freed only here.
+        unsafe { FreeSid(self.0) };
+    }
+}
+
+/// Options given to the creation of a process.
+struct Attributes {
+    /// `usize` gives the alignment that the system needs.
+    memory: Vec<usize>,
+}
+
+impl Attributes {
+    #[allow(unsafe_code)]
+    fn new(count: u32) -> io::Result<Self> {
+        let mut size = 0;
+        // SAFETY: without a list, this only computes the size, and "fails".
+        unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), count, 0, &mut size) };
+        let mut memory = vec![0_usize; size.div_ceil(size_of::<usize>())];
+        // SAFETY: the memory has the size that was just asked for.
+        check(unsafe {
+            InitializeProcThreadAttributeList(memory.as_mut_ptr().cast(), count, 0, &mut size)
+        })?;
+        Ok(Self { memory })
+    }
+
+    /// `value` must stay in place until the process is created.
+    #[allow(unsafe_code)]
+    fn set<T>(&mut self, attribute: u32, value: &T) -> io::Result<()> {
+        // SAFETY: the list was initialised in `new`, and the pointer and the
+        // size describe the same variable.
+        check(unsafe {
+            UpdateProcThreadAttribute(
+                self.pointer(),
+                0,
+                attribute as usize,
+                ptr::from_ref(value).cast(),
+                size_of::<T>(),
+                ptr::null_mut(),
+                ptr::null(),
+            )
+        })
+    }
+
+    fn pointer(&self) -> *mut c_void {
+        self.memory.as_ptr().cast_mut().cast()
+    }
+}
+
+impl Drop for Attributes {
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        // SAFETY: initialised in `new`, and deleted only here.
+        unsafe { DeleteProcThreadAttributeList(self.pointer()) };
+    }
+}
+
+/// Lets a new process receive this handle.
+#[allow(unsafe_code)]
+fn inheritable(handle: OwnedHandle) -> io::Result<OwnedHandle> {
+    // SAFETY: the handle is open.
+    check(unsafe { SetHandleInformation(raw(&handle), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) })?;
+    Ok(handle)
+}
+
+pub(super) fn raw(handle: &OwnedHandle) -> HANDLE {
+    handle.as_raw_handle()
+}
+
+/// # Safety
+///
+/// `handle` must be open, and nothing else may close it.
+#[allow(unsafe_code)]
+pub(super) unsafe fn owned(handle: HANDLE) -> OwnedHandle {
+    // SAFETY: promised by the caller.
+    unsafe { OwnedHandle::from_raw_handle(handle) }
+}

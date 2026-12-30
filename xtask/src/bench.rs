@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail, ensure};
 use malyx_rules::RuleSet;
-use malyx_worker::Worker;
+use malyx_worker::Engine;
 use serde::{Deserialize, Serialize};
 
 use crate::memory::Meter;
@@ -33,7 +33,8 @@ pub(crate) struct Args {
     #[arg(long, value_delimiter = ',', default_values_t = [1, 33, 100, 2000])]
     sizes: Vec<u64>,
 
-    /// Fail when the private memory goes over this limit, in megabytes.
+    /// Fail when the memory, private or displayed, goes over this limit, in
+    /// megabytes.
     #[arg(long, default_value_t = 200)]
     budget: u64,
 }
@@ -87,14 +88,11 @@ pub(crate) fn run(args: &Args) -> anyhow::Result<()> {
                 one.private.div_ceil(MEGABYTE),
                 one.displayed.div_ceil(MEGABYTE)
             );
-            worst = worst.max(one.private);
+            worst = worst.max(one.private).max(one.displayed);
         }
     }
     if worst > args.budget * MEGABYTE {
-        bail!(
-            "over budget: {} MB of private memory",
-            worst.div_ceil(MEGABYTE)
-        );
+        bail!("over budget: {} MB of memory", worst.div_ceil(MEGABYTE));
     }
     Ok(())
 }
@@ -118,14 +116,17 @@ pub(crate) fn run_one(args: &OneArgs) -> anyhow::Result<()> {
     let rules = RuleSet::from_package(&fs::read(&args.package)?)?;
     let load_ms = start.elapsed().as_millis();
 
-    let mut worker = Worker::new(&rules, Duration::from_secs(600));
+    let mut engine = Engine::new(&rules, Duration::from_secs(600));
+    let file = File::open(&args.file)?;
+    let size = file.metadata()?.len();
     let start = Instant::now();
-    let report = worker.scan(&args.file);
+    let result = engine.analyse(&file, size);
     let scan_ms = start.elapsed().as_millis();
     ensure!(
-        report.sha256().is_some() && report.coverage().is_complete(),
-        "the file was not fully scanned: {:?}",
-        report.coverage().gaps()
+        result
+            .as_ref()
+            .is_ok_and(|a| a.gaps.is_empty() && a.bytes_scanned == size),
+        "the file was not fully scanned: {result:?}"
     );
 
     let peak = meter

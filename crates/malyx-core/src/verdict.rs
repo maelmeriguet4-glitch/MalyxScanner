@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::Coverage;
 
@@ -20,7 +20,7 @@ pub enum Verdict {
 }
 
 /// How much a piece of evidence is worth.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Strength {
     /// Enough on its own to call a file malicious.
@@ -30,7 +30,7 @@ pub enum Strength {
 }
 
 /// One thing that was found in a file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Evidence {
     /// Stable identifier, such as a rule name.
     pub id: String,

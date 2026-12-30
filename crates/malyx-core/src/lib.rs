@@ -9,5 +9,5 @@
 mod report;
 mod verdict;
 
-pub use report::{Coverage, FileType, Gap, Report};
+pub use report::{Coverage, FileType, Gap, Report, Signature};
 pub use verdict::{Evidence, Strength, Verdict};

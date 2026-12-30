@@ -1,6 +1,7 @@
 //! `malyx`, the command line scanner.
 
 mod output;
+mod sarif;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -10,11 +11,11 @@ use std::time::Duration;
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use malyx_core::{Coverage, Gap, Report, Verdict};
-use malyx_rules::RuleSet;
-use malyx_worker::Worker;
+use malyx_rules::RuleSource;
+use malyx_worker::Scanner;
 use walkdir::WalkDir;
 
-use output::{Output, Summary};
+use output::{Format, Output, Summary};
 
 /// Exit codes, also documented in the README.
 const NOTHING_FOUND: u8 = 0;
@@ -22,6 +23,9 @@ const MALICIOUS: u8 = 1;
 const USAGE_OR_SETUP_ERROR: u8 = 2;
 const NEEDS_REVIEW: u8 = 3;
 const INCOMPLETE: u8 = 4;
+
+/// Argument that turns this program into the isolated analysis process.
+const WORKER: &str = "worker";
 
 #[derive(Parser)]
 #[command(
@@ -42,6 +46,14 @@ enum Command {
     /// 3 needs review, 4 incomplete analysis. The most serious one wins.
     #[command(verbatim_doc_comment)]
     Scan(ScanArgs),
+    /// Check that the process that opens files really is isolated.
+    ///
+    /// It tries to read a file, create a file, use the network, start a program
+    /// and take too much memory. Everything must be refused.
+    SelfTest,
+    /// The analysis process, started by the other commands.
+    #[command(name = WORKER, hide = true)]
+    Worker,
 }
 
 #[derive(clap::Args)]
@@ -58,6 +70,10 @@ struct ScanArgs {
     #[arg(long)]
     json: bool,
 
+    /// Print a SARIF 2.1.0 document, which GitHub and code editors understand.
+    #[arg(long, conflicts_with_all = ["json", "all"])]
+    sarif: bool,
+
     /// Also list the files of folders in which nothing was found.
     #[arg(long)]
     all: bool,
@@ -69,9 +85,15 @@ struct ScanArgs {
 }
 
 fn main() -> ExitCode {
-    let Command::Scan(args) = Cli::parse().command;
-    match scan(&args) {
-        Ok(summary) => ExitCode::from(exit_code(&summary)),
+    let result = match Cli::parse().command {
+        Command::Scan(args) => scan(&args).map(|summary| exit_code(&summary)),
+        Command::SelfTest => self_test(),
+        Command::Worker => malyx_worker::serve()
+            .map(|()| NOTHING_FOUND)
+            .map_err(Into::into),
+    };
+    match result {
+        Ok(code) => ExitCode::from(code),
         Err(error) => {
             eprintln!("malyx: {error:#}");
             ExitCode::from(USAGE_OR_SETUP_ERROR)
@@ -79,16 +101,46 @@ fn main() -> ExitCode {
     }
 }
 
+fn start(rules: RuleSource, limit: Duration) -> anyhow::Result<Scanner> {
+    let program = std::env::current_exe().context("this program cannot find itself")?;
+    Ok(Scanner::start(program, WORKER, rules, limit)?)
+}
+
+fn self_test() -> anyhow::Result<u8> {
+    let mut scanner = start(RuleSource::Builtin, Duration::from_secs(1))?;
+    let attempts = scanner
+        .test_isolation()
+        .context("the test could not be done")?;
+    output::self_test(&mut io::stdout().lock(), scanner.isolation(), attempts)?;
+    Ok(if attempts.all_refused() {
+        NOTHING_FOUND
+    } else {
+        USAGE_OR_SETUP_ERROR
+    })
+}
+
 fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
     let rules = match &args.rules {
-        Some(folder) => RuleSet::from_folder(folder),
-        None => RuleSet::builtin(),
-    }
-    .context("the detection rules could not be loaded")?;
+        Some(folder) => {
+            RuleSource::from_folder(folder).context("the detection rules could not be loaded")?
+        }
+        None => RuleSource::Builtin,
+    };
+    let mut scanner = start(rules, Duration::from_secs(args.timeout))?;
 
-    let mut worker = Worker::new(&rules, Duration::from_secs(args.timeout));
-    let mut output = Output::new(io::stdout().lock(), args.json);
-    let mut summary = Summary::new(rules.len(), args.rules.is_none());
+    let format = if args.sarif {
+        Format::Sarif
+    } else if args.json {
+        Format::Json
+    } else {
+        Format::Text
+    };
+    let mut output = Output::new(io::stdout().lock(), format);
+    let mut summary = Summary::new(
+        scanner.rule_count(),
+        args.rules.is_none(),
+        scanner.isolation().clone(),
+    );
 
     for root in &args.paths {
         for entry in WalkDir::new(root).sort_by_file_name() {
@@ -98,8 +150,8 @@ fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
                     summary.links_not_followed += 1;
                     continue;
                 }
-                Ok(entry) => (worker.scan(entry.path()), entry.depth() == 0),
-                Err(error) => (unreadable(root, error, rules.len()), true),
+                Ok(entry) => (scanner.scan(entry.path()), entry.depth() == 0),
+                Err(error) => (unreadable(root, error, scanner.rule_count()), true),
             };
             summary.add(report.verdict());
             if args.json || args.all || given || report.verdict() != Verdict::NoThreatFound {

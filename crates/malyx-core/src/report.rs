@@ -1,11 +1,11 @@
 use std::path::{Path, PathBuf};
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::{Evidence, Verdict};
 
 /// What a file really is, according to its bytes and not its name.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileType {
     /// Readable name, such as `Portable Executable`.
     pub name: String,
@@ -20,8 +20,31 @@ pub struct FileType {
     pub container: bool,
 }
 
-/// A reason why part of a file was not analysed.
+/// What Windows answers when asked who signed a program.
+///
+/// This is information for the reader. A valid signature never cancels a
+/// piece of evidence: signed malware exists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum Signature {
+    /// Signed by a publisher that this computer trusts, and not modified since.
+    Valid {
+        /// Name written in the certificate.
+        signer: String,
+    },
+    /// The file was modified after it was signed.
+    Altered,
+    /// There is a signature, but this computer does not trust it.
+    Untrusted {
+        /// Error given by Windows.
+        reason: String,
+    },
+    /// There is no signature.
+    Unsigned,
+}
+
+/// A reason why part of a file was not analysed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Gap {
     /// The file could not be opened or read.
@@ -41,6 +64,11 @@ pub enum Gap {
     /// The scan engine failed.
     EngineFailed {
         /// Error given by the engine.
+        reason: String,
+    },
+    /// The process that analyses files stopped before giving its answer.
+    WorkerStopped {
+        /// How it ended.
         reason: String,
     },
     /// The file was modified while it was being scanned.
@@ -117,6 +145,7 @@ pub struct Report {
     verdict: Verdict,
     sha256: Option<String>,
     file_type: Option<FileType>,
+    signature: Option<Signature>,
     evidence: Vec<Evidence>,
     coverage: Coverage,
 }
@@ -135,9 +164,17 @@ impl Report {
             verdict: Verdict::decide(&evidence, &coverage),
             sha256,
             file_type,
+            signature: None,
             evidence,
             coverage,
         }
+    }
+
+    /// Adds the answer of Windows about the signature.
+    #[must_use]
+    pub fn with_signature(mut self, signature: Option<Signature>) -> Self {
+        self.signature = signature;
+        self
     }
 
     /// The scanned file.
@@ -158,6 +195,12 @@ impl Report {
     /// Real type of the file, if it could be read.
     pub fn file_type(&self) -> Option<&FileType> {
         self.file_type.as_ref()
+    }
+
+    /// Who signed the program. `None` if the question makes no sense for this
+    /// file or this system.
+    pub fn signature(&self) -> Option<&Signature> {
+        self.signature.as_ref()
     }
 
     /// What was found.
@@ -206,7 +249,8 @@ mod tests {
             None,
             vec![],
             Coverage::new(3, 3, 1, vec![Gap::TimedOut { limit_seconds: 5 }]),
-        );
+        )
+        .with_signature(Some(Signature::Unsigned));
         let json = serde_json::to_value(&report).unwrap();
         assert_eq!(
             json,
@@ -215,6 +259,7 @@ mod tests {
                 "verdict": "incomplete",
                 "sha256": "00",
                 "file_type": null,
+                "signature": { "status": "unsigned" },
                 "evidence": [],
                 "coverage": {
                     "bytes_total": 3,

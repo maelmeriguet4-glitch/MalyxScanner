@@ -48,22 +48,62 @@ pub fn detect<R: Read + Seek>(mut reader: R) -> io::Result<FileType> {
     })
 }
 
-/// Reports a program that carries the extension of a document, picture, etc.
-pub fn disguise(path: &Path, real: &FileType) -> Option<Evidence> {
-    if !real.executable {
-        return None;
-    }
+/// Extensions that Windows runs when the file is opened.
+const RUNNABLE_EXTENSIONS: &[&str] = &[
+    "bat", "cmd", "com", "cpl", "exe", "hta", "js", "jse", "lnk", "msi", "pif", "ps1", "scr",
+    "vbe", "vbs", "wsf",
+];
+
+/// Extensions of documents that attackers imitate, as in `invoice.pdf.exe`.
+/// Shorter than [`HARMLESS_EXTENSIONS`], because real programs have names such
+/// as `convert.json.js`.
+const IMITATED_EXTENSIONS: &[&str] = &[
+    "avi", "doc", "docx", "jpeg", "jpg", "mp3", "mp4", "pdf", "png", "ppt", "pptx", "rtf", "txt",
+    "xls", "xlsx",
+];
+
+/// Looks for a name that lies about what the file is.
+pub fn suspicious_name(path: &Path, real: &FileType) -> Vec<Evidence> {
+    let Some(name) = path.file_name() else {
+        return vec![];
+    };
+    let name = name.to_string_lossy().to_lowercase();
     // Windows ignores trailing dots and spaces in a name.
-    let name = path.file_name()?.to_string_lossy().to_lowercase();
-    let (_, extension) = name.trim_end_matches(['.', ' ']).rsplit_once('.')?;
-    HARMLESS_EXTENSIONS.contains(&extension).then(|| Evidence {
-        id: "malyx/disguised-program".into(),
+    let visible = name.trim_end_matches(['.', ' ']);
+    let mut parts = visible.rsplit('.');
+    let last = parts.next().unwrap_or_default();
+    // Spaces push the real extension out of the window.
+    let before = parts.next().unwrap_or_default().trim_end();
+    let hint = |id: &str, summary: String| Evidence {
+        id: id.into(),
         strength: Strength::Hint,
-        summary: format!(
-            "The name ends in .{extension}, but this is a program ({}).",
-            real.name
-        ),
-    })
+        summary,
+    };
+
+    let mut found = Vec::new();
+    if real.executable && HARMLESS_EXTENSIONS.contains(&last) && last != visible {
+        found.push(hint(
+            "malyx/disguised-program",
+            format!(
+                "The name ends in .{last}, but this is a program ({}).",
+                real.name
+            ),
+        ));
+    }
+    if RUNNABLE_EXTENSIONS.contains(&last) && IMITATED_EXTENSIONS.contains(&before) {
+        found.push(hint(
+            "malyx/double-extension",
+            format!("The name imitates a .{before} document, but opening it runs a .{last} file."),
+        ));
+    }
+    // With U+202E, `invoice_fdp.exe` is displayed as if it ended in `.pdf`.
+    if name.contains(['\u{202D}', '\u{202E}']) {
+        found.push(hint(
+            "malyx/reversed-name",
+            "The name holds invisible characters that change the order of its letters.".into(),
+        ));
+    }
+    found
 }
 
 /// `MsDosExecutable` is left out on purpose: it only means that the file starts
@@ -102,6 +142,13 @@ mod tests {
         bytes
     }
 
+    fn names(name: &str, real: &FileType) -> Vec<String> {
+        suspicious_name(Path::new(name), real)
+            .into_iter()
+            .map(|evidence| evidence.id)
+            .collect()
+    }
+
     fn detect_bytes(bytes: &[u8]) -> FileType {
         detect(Cursor::new(bytes)).unwrap()
     }
@@ -111,15 +158,14 @@ mod tests {
         let real = detect_bytes(&pe());
         assert!(real.executable);
         for name in ["photo.jpg", "PHOTO.JPG", "photo.jpg. .", "invoice.pdf"] {
-            let evidence = disguise(Path::new(name), &real).expect(name);
-            assert_eq!(evidence.strength, Strength::Hint);
+            assert_eq!(names(name, &real), ["malyx/disguised-program"], "{name}");
         }
     }
 
     #[test]
     fn regression_03_also_covers_linux_programs() {
         let real = detect_bytes(b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x03\0\x3e\0");
-        assert!(disguise(Path::new("photo.jpg"), &real).is_some());
+        assert_eq!(names("photo.jpg", &real), ["malyx/disguised-program"]);
     }
 
     #[test]
@@ -131,9 +177,25 @@ mod tests {
             "font.fon",
             "data.bin",
             "noextension",
+            "pdf",
+            "node.js",
+            "report.pdf.bak.exe",
+            "convert.json.js",
         ] {
-            assert_eq!(disguise(Path::new(name), &real), None, "{name}");
+            assert_eq!(names(name, &real), [""; 0], "{name}");
         }
+    }
+
+    #[test]
+    fn a_name_that_imitates_a_document_is_reported() {
+        let text = detect_bytes(b"WScript.Echo 1");
+        for name in ["invoice.pdf.exe", "Photo.JPG.scr", "cv.docx        .js"] {
+            assert_eq!(names(name, &text), ["malyx/double-extension"], "{name}");
+        }
+        assert_eq!(
+            names("invoice_\u{202E}fdp.exe", &text),
+            ["malyx/reversed-name"]
+        );
     }
 
     #[test]

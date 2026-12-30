@@ -15,6 +15,7 @@ publish = false
 malyx-core = { path = "crates/malyx-core" }
 malyx-formats = { path = "crates/malyx-formats" }
 malyx-rules = { path = "crates/malyx-rules" }
+malyx-sys = { path = "crates/malyx-sys" }
 malyx-worker = { path = "crates/malyx-worker" }
 
 anyhow = "1.0.105"

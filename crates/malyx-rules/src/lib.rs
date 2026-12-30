@@ -5,6 +5,7 @@ use std::time::Duration;
 use std::{fs, io};
 
 use malyx_core::{Evidence, Gap, Strength};
+use serde::{Deserialize, Serialize};
 
 /// Rules shipped inside the program, as `(file name, source)`.
 ///
@@ -37,51 +38,80 @@ pub enum RulesError {
     Package(String),
 }
 
-/// A compiled set of rules.
-pub struct RuleSet {
-    rules: yara_x::Rules,
-    strength: Strength,
+/// One file of rules, already read.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RuleFile {
+    name: String,
+    source: String,
 }
 
-impl RuleSet {
-    /// The rules shipped with Malyx. They are tested, so a match is a proof.
-    pub fn builtin() -> Result<Self, RulesError> {
-        let mut compiler = yara_x::Compiler::new();
-        for (name, source) in BUILTIN {
-            add(&mut compiler, name, source)?;
-        }
-        Ok(Self {
-            rules: compiler.build(),
-            strength: Strength::Proof,
-        })
-    }
+/// Where the rules come from.
+///
+/// Reading them and compiling them are separate steps, because the process
+/// that compiles them has no access to the disk.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum RuleSource {
+    /// The rules shipped with Malyx.
+    Builtin,
+    /// Rules that come from elsewhere.
+    External(Vec<RuleFile>),
+}
 
-    /// Every `.yar` and `.yara` file directly inside `folder`.
-    ///
-    /// These rules come from elsewhere, so a match is only a hint, whatever
-    /// their metadata claims.
+impl RuleSource {
+    /// Reads every `.yar` and `.yara` file directly inside `folder`.
     pub fn from_folder(folder: &Path) -> Result<Self, RulesError> {
         let read_error = |path: &Path| {
             let path = path.to_owned();
             move |source| RulesError::Read { path, source }
         };
-        let mut files = Vec::new();
+        let mut paths = Vec::new();
         for entry in fs::read_dir(folder).map_err(read_error(folder))? {
             let path = entry.map_err(read_error(folder))?.path();
             if path.extension().is_some_and(|e| e == "yar" || e == "yara") {
-                files.push(path);
+                paths.push(path);
             }
         }
-        files.sort();
+        paths.sort();
+        paths
+            .iter()
+            .map(|path| {
+                Ok(RuleFile {
+                    name: path.to_string_lossy().into_owned(),
+                    source: fs::read_to_string(path).map_err(read_error(path))?,
+                })
+            })
+            .collect::<Result<_, _>>()
+            .map(Self::External)
+    }
+}
 
+/// A compiled set of rules.
+pub struct RuleSet {
+    rules: yara_x::Rules,
+    /// Built-in rules are tested, so what they say about their own strength
+    /// can be believed.
+    trusted: bool,
+}
+
+impl RuleSet {
+    /// Compiles rules.
+    pub fn load(source: &RuleSource) -> Result<Self, RulesError> {
         let mut compiler = yara_x::Compiler::new();
-        for path in files {
-            let source = fs::read_to_string(&path).map_err(read_error(&path))?;
-            add(&mut compiler, &path.to_string_lossy(), &source)?;
+        match source {
+            RuleSource::Builtin => {
+                for (name, source) in BUILTIN {
+                    add(&mut compiler, name, source)?;
+                }
+            }
+            RuleSource::External(files) => {
+                for file in files {
+                    add(&mut compiler, &file.name, &file.source)?;
+                }
+            }
         }
         Ok(Self {
             rules: compiler.build(),
-            strength: Strength::Hint,
+            trusted: matches!(source, RuleSource::Builtin),
         })
     }
 
@@ -94,7 +124,7 @@ impl RuleSet {
         Ok(Self {
             rules: yara_x::Rules::deserialize(package)
                 .map_err(|e| RulesError::Package(e.to_string()))?,
-            strength: Strength::Hint,
+            trusted: false,
         })
     }
 
@@ -106,6 +136,16 @@ impl RuleSet {
     /// There is no rule at all.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// Only a built-in rule can be a proof. The others give hints, whatever
+    /// their metadata claims.
+    fn strength(&self, rule: &yara_x::Rule<'_, '_>) -> Strength {
+        if self.trusted && text(rule, "strength").as_deref() == Some("proof") {
+            Strength::Proof
+        } else {
+            Strength::Hint
+        }
     }
 }
 
@@ -149,14 +189,14 @@ impl<'r> Matcher<'r> {
 
     /// Rules that match `data`, or the reason why the answer is unknown.
     pub fn scan(&mut self, data: &[u8]) -> Result<Vec<Evidence>, Gap> {
-        let strength = self.rules.strength;
         match self.scanner.scan(data) {
             Ok(results) => Ok(results
                 .matching_rules()
                 .map(|rule| Evidence {
                     id: rule.identifier().to_owned(),
-                    strength,
-                    summary: description(&rule),
+                    strength: self.rules.strength(&rule),
+                    summary: text(&rule, "description")
+                        .unwrap_or_else(|| format!("Matches the rule {}.", rule.identifier())),
                 })
                 .collect()),
             Err(yara_x::ScanError::Timeout) => Err(Gap::TimedOut {
@@ -169,13 +209,11 @@ impl<'r> Matcher<'r> {
     }
 }
 
-fn description(rule: &yara_x::Rule<'_, '_>) -> String {
-    rule.metadata()
-        .find_map(|(key, value)| match value {
-            yara_x::MetaValue::String(text) if key == "description" => Some(text.to_owned()),
-            _ => None,
-        })
-        .unwrap_or_else(|| format!("Matches the rule {}.", rule.identifier()))
+fn text(rule: &yara_x::Rule<'_, '_>, name: &str) -> Option<String> {
+    rule.metadata().find_map(|(key, value)| match value {
+        yara_x::MetaValue::String(text) if key == name => Some(text.to_owned()),
+        _ => None,
+    })
 }
 
 #[cfg(test)]
@@ -201,6 +239,10 @@ mod tests {
         folder
     }
 
+    fn load(folder: &tempfile::TempDir) -> Result<RuleSet, RulesError> {
+        RuleSet::load(&RuleSource::from_folder(folder.path())?)
+    }
+
     #[test]
     fn regression_01_every_rule_file_is_shipped() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rules");
@@ -212,12 +254,12 @@ mod tests {
         on_disk.sort();
         let shipped: Vec<&str> = BUILTIN.iter().map(|(name, _)| *name).collect();
         assert_eq!(on_disk, shipped);
-        assert!(!RuleSet::builtin().unwrap().is_empty());
+        assert!(!RuleSet::load(&RuleSource::Builtin).unwrap().is_empty());
     }
 
     #[test]
     fn regression_16_eicar_is_a_proof() {
-        let rules = RuleSet::builtin().unwrap();
+        let rules = RuleSet::load(&RuleSource::Builtin).unwrap();
         let mut matcher = Matcher::new(&rules, LIMIT);
         let found = matcher.scan(&eicar()).unwrap();
         assert_eq!(found.len(), 1);
@@ -226,7 +268,7 @@ mod tests {
 
     #[test]
     fn a_text_that_quotes_eicar_is_not_reported() {
-        let rules = RuleSet::builtin().unwrap();
+        let rules = RuleSet::load(&RuleSource::Builtin).unwrap();
         let mut matcher = Matcher::new(&rules, LIMIT);
         let quoted = [b"The test string is ".to_vec(), eicar()].concat();
         let long = [eicar(), vec![b' '; 100]].concat();
@@ -236,7 +278,7 @@ mod tests {
 
     #[test]
     fn a_match_does_not_leak_into_the_next_file() {
-        let rules = RuleSet::builtin().unwrap();
+        let rules = RuleSet::load(&RuleSource::Builtin).unwrap();
         let mut matcher = Matcher::new(&rules, LIMIT);
         assert_eq!(matcher.scan(&eicar()).unwrap().len(), 1);
         assert_eq!(matcher.scan(b"hello").unwrap(), []);
@@ -248,7 +290,7 @@ mod tests {
             "a.yar",
             r#"rule a { meta: strength = "proof" strings: $a = "abc" condition: $a }"#,
         )]);
-        let rules = RuleSet::from_folder(folder.path()).unwrap();
+        let rules = load(&folder).unwrap();
         let found = Matcher::new(&rules, LIMIT).scan(b"xabcx").unwrap();
         assert_eq!(found[0].strength, Strength::Hint);
         assert_eq!(found[0].summary, "Matches the rule a.");
@@ -258,7 +300,7 @@ mod tests {
     fn two_files_may_use_the_same_rule_name() {
         let rule = "rule same { condition: true }";
         let folder = folder(&[("a.yar", rule), ("b.yara", rule), ("notes.txt", "ignored")]);
-        assert_eq!(RuleSet::from_folder(folder.path()).unwrap().len(), 2);
+        assert_eq!(load(&folder).unwrap().len(), 2);
     }
 
     #[test]
@@ -267,20 +309,20 @@ mod tests {
             ("good.yar", "rule good { condition: true }"),
             ("bad.yar", "rule bad { condition: nonsense }"),
         ]);
-        let error = RuleSet::from_folder(folder.path()).err().unwrap();
+        let error = load(&folder).err().unwrap();
         assert!(error.to_string().contains("bad.yar"), "{error}");
     }
 
     #[test]
     fn a_missing_folder_is_an_error_but_an_empty_one_has_no_rules() {
         let folder = folder(&[]);
-        assert!(RuleSet::from_folder(folder.path()).unwrap().is_empty());
-        assert!(RuleSet::from_folder(&folder.path().join("missing")).is_err());
+        assert!(load(&folder).unwrap().is_empty());
+        assert!(RuleSource::from_folder(&folder.path().join("missing")).is_err());
     }
 
     #[test]
     fn a_package_gives_the_same_answer_as_its_source() {
-        let source = RuleSet::builtin().unwrap();
+        let source = RuleSet::load(&RuleSource::Builtin).unwrap();
         let package = RuleSet::from_package(&source.rules.serialize().unwrap()).unwrap();
         assert_eq!(package.len(), source.len());
         assert_eq!(
@@ -296,7 +338,7 @@ mod tests {
             "slow.yar",
             "rule slow { condition: for all i in (0..100000000000) : (i >= 0) }",
         )]);
-        let rules = RuleSet::from_folder(folder.path()).unwrap();
+        let rules = load(&folder).unwrap();
         let limit = Duration::from_secs(1);
         assert_eq!(
             Matcher::new(&rules, limit).scan(b"x"),

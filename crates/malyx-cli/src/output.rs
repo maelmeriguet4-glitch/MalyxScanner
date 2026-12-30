@@ -1,6 +1,19 @@
 use std::io::{self, Write};
 
-use malyx_core::{Gap, Report, Verdict};
+use malyx_core::{Gap, Report, Signature, Verdict};
+use malyx_worker::{Attempts, Isolation};
+
+use crate::sarif::Sarif;
+
+/// How results are written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Format {
+    Text,
+    /// One object per line.
+    Json,
+    /// One document, written at the end.
+    Sarif,
+}
 
 /// Totals of a scan.
 pub(crate) struct Summary {
@@ -11,10 +24,11 @@ pub(crate) struct Summary {
     pub(crate) links_not_followed: usize,
     rules: usize,
     builtin_rules: bool,
+    isolation: Isolation,
 }
 
 impl Summary {
-    pub(crate) fn new(rules: usize, builtin_rules: bool) -> Self {
+    pub(crate) fn new(rules: usize, builtin_rules: bool, isolation: Isolation) -> Self {
         Self {
             malicious: 0,
             needs_review: 0,
@@ -23,6 +37,7 @@ impl Summary {
             links_not_followed: 0,
             rules,
             builtin_rules,
+            isolation,
         }
     }
 
@@ -36,21 +51,33 @@ impl Summary {
     }
 }
 
-/// Writes reports as text or as JSON lines.
+/// Writes reports.
 pub(crate) struct Output<W> {
     writer: W,
-    json: bool,
+    format: Format,
+    sarif: Sarif,
 }
 
 impl<W: Write> Output<W> {
-    pub(crate) fn new(writer: W, json: bool) -> Self {
-        Self { writer, json }
+    pub(crate) fn new(writer: W, format: Format) -> Self {
+        Self {
+            writer,
+            format,
+            sarif: Sarif::default(),
+        }
     }
 
     pub(crate) fn report(&mut self, report: &Report) -> io::Result<()> {
-        if self.json {
-            let line = serde_json::json!({ "type": "file", "report": report });
-            return writeln!(self.writer, "{line}");
+        match self.format {
+            Format::Text => {}
+            Format::Json => {
+                let line = serde_json::json!({ "type": "file", "report": report });
+                return writeln!(self.writer, "{line}");
+            }
+            Format::Sarif => {
+                self.sarif.add(report);
+                return Ok(());
+            }
         }
         let label = match report.verdict() {
             Verdict::Malicious => "MALICIOUS",
@@ -69,13 +96,22 @@ impl<W: Write> Output<W> {
             writeln!(self.writer, "{:16}Not analysed: {}", "", explain(gap))?;
         }
         if let (Some(kind), Some(sha256)) = (report.file_type(), report.sha256()) {
-            writeln!(self.writer, "{:16}{}, SHA-256 {sha256}", "", kind.name)?;
+            let kind = printable(&kind.name);
+            let sha256 = printable(sha256);
+            writeln!(self.writer, "{:16}{kind}, SHA-256 {sha256}", "")?;
+        }
+        if let Some(signature) = report.signature() {
+            writeln!(self.writer, "{:16}{}", "", describe(signature))?;
         }
         Ok(())
     }
 
     pub(crate) fn summary(&mut self, summary: &Summary) -> io::Result<&mut W> {
-        if self.json {
+        if self.format == Format::Sarif {
+            writeln!(self.writer, "{}", self.sarif.document())?;
+            return Ok(&mut self.writer);
+        }
+        if self.format == Format::Json {
             let line = serde_json::json!({
                 "type": "summary",
                 "malicious": summary.malicious,
@@ -84,6 +120,7 @@ impl<W: Write> Output<W> {
                 "no_threat_found": summary.no_threat_found,
                 "links_not_followed": summary.links_not_followed,
                 "rules_loaded": summary.rules,
+                "isolation": summary.isolation,
             });
             writeln!(self.writer, "{line}")?;
             return Ok(&mut self.writer);
@@ -101,6 +138,13 @@ impl<W: Write> Output<W> {
             )?;
         }
         writeln!(self.writer, "Detection rules loaded: {}.", summary.rules)?;
+        if !summary.isolation.missing.is_empty() {
+            writeln!(
+                self.writer,
+                "This computer does not offer every protection: {} is missing.",
+                summary.isolation.missing.join(", ")
+            )?;
+        }
         if summary.builtin_rules {
             writeln!(
                 self.writer,
@@ -111,15 +155,56 @@ impl<W: Write> Output<W> {
     }
 }
 
-fn explain(gap: &Gap) -> String {
+/// Writes the result of `malyx self-test`.
+pub(crate) fn self_test(
+    writer: &mut impl Write,
+    isolation: &Isolation,
+    attempts: Attempts,
+) -> io::Result<()> {
+    writeln!(writer, "Protections of the process that opens files:")?;
+    for name in &isolation.active {
+        writeln!(writer, "  active    {name}")?;
+    }
+    for name in &isolation.missing {
+        writeln!(writer, "  MISSING   {name}")?;
+    }
+    writeln!(writer, "What it tried to do just now, on this computer:")?;
+    for (what, worked) in [
+        ("read a file of the user", attempts.read_a_file),
+        ("create a file", attempts.created_a_file),
+        ("use the network", attempts.used_the_network),
+        ("start a program", attempts.started_a_program),
+        ("exceed its memory limit", attempts.exceeded_the_memory),
+    ] {
+        let result = if worked { "ALLOWED" } else { "refused" };
+        writeln!(writer, "  {result}   {what}")?;
+    }
+    writeln!(
+        writer,
+        "{}",
+        if attempts.all_refused() {
+            "The isolation works."
+        } else {
+            "THE ISOLATION DOES NOT WORK. Please report it."
+        }
+    )
+}
+
+pub(crate) fn explain(gap: &Gap) -> String {
     match gap {
-        Gap::Unreadable { reason } => format!("the file could not be read ({reason})."),
+        Gap::Unreadable { reason } => {
+            format!("the file could not be read ({}).", printable(reason))
+        }
         Gap::NotARegularFile => "this is not a regular file.".into(),
         Gap::NoRulesLoaded => "no detection rule is loaded.".into(),
         Gap::TimedOut { limit_seconds } => {
             format!("the rules did not finish within {limit_seconds} s.")
         }
         Gap::EngineFailed { reason } => format!("the engine failed ({}).", printable(reason)),
+        Gap::WorkerStopped { reason } => format!(
+            "the analysis process stopped on this file ({}).",
+            printable(reason)
+        ),
         Gap::ChangedDuringScan => "the file changed during the scan.".into(),
         Gap::ContentNotExtracted => {
             "the compressed or embedded content is not opened yet by this version.".into()
@@ -128,10 +213,24 @@ fn explain(gap: &Gap) -> String {
     }
 }
 
+fn describe(signature: &Signature) -> String {
+    match signature {
+        Signature::Valid { signer } => format!("Signed by {}.", printable(signer)),
+        Signature::Altered => "Broken signature: the file was modified after signing.".into(),
+        Signature::Untrusted { reason } => {
+            format!(
+                "Signature not trusted by this computer: {}",
+                printable(reason)
+            )
+        }
+        Signature::Unsigned => "Not signed.".into(),
+    }
+}
+
 /// Neutralises characters that could rewrite the terminal or reverse the
 /// reading order. File names are chosen by the attacker: with U+202E,
 /// `invoice_fdp.exe` is displayed as if it ended in `.pdf`.
-fn printable(text: &str) -> String {
+pub(crate) fn printable(text: &str) -> String {
     let mut safe = String::with_capacity(text.len());
     for c in text.chars() {
         let changes_direction = matches!(
