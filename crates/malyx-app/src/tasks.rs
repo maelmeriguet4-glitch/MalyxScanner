@@ -3,7 +3,7 @@
 //! The window only reads and changes [`Shared`], which is never locked during a
 //! slow operation: the window stays alive whatever happens to a file.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -62,6 +62,8 @@ pub(crate) struct Shared {
     pub(crate) problems: Vec<Problem>,
     /// The window must be seen.
     attention: Option<Attention>,
+    /// How many times the user stopped a scan.
+    stops: u64,
     /// Another process asked for a scan: the page must be shown.
     pub(crate) scan_was_asked: bool,
 }
@@ -187,6 +189,14 @@ pub(crate) enum ListState {
     Updating,
 }
 
+/// What must be scanned.
+struct ScanOrder {
+    paths: Vec<PathBuf>,
+    /// [`Shared::stops`] at that time: what was asked before the user stopped
+    /// is given up, not what was asked after.
+    stops: u64,
+}
+
 /// Asks the window to draw itself again.
 pub(crate) type Wake = Arc<dyn Fn() + Send + Sync>;
 
@@ -195,8 +205,9 @@ pub(crate) type Wake = Arc<dyn Fn() + Send + Sync>;
 pub(crate) struct Tasks {
     pub(crate) shared: Arc<Mutex<Shared>>,
     wake: Wake,
-    scans: Sender<Vec<PathBuf>>,
+    scans: Sender<ScanOrder>,
     stop: Arc<AtomicBool>,
+    login_change: Arc<Mutex<()>>,
     /// `None` if the user has no folder of their own: nothing can be kept.
     folder: Option<PathBuf>,
 }
@@ -243,6 +254,7 @@ impl Tasks {
             wake,
             scans,
             stop,
+            login_change: Arc::default(),
             folder,
         })
     }
@@ -271,15 +283,14 @@ impl Tasks {
         if paths.is_empty() {
             return;
         }
-        prepare(&mut self.lock());
-        // Only fails at the end of the program.
-        let _ = self.scans.send(paths);
+        ask(&mut self.lock(), &self.scans, paths);
     }
 
     pub(crate) fn stop_scan(&self) {
         let mut shared = self.lock();
         if shared.scan.is_busy() {
             shared.scan.state = ScanState::Stopping;
+            shared.stops += 1;
             self.stop.store(true, Ordering::Relaxed);
         }
     }
@@ -369,9 +380,14 @@ impl Tasks {
             return;
         }
         drop(shared);
+        let login_change = Arc::clone(&self.login_change);
         self.run(move |shared| {
+            // One at a time, and always the last choice: clicks can be faster
+            // than the system.
+            let _one = login_change.lock().unwrap_or_else(PoisonError::into_inner);
+            let watch = lock(shared).settings.watch;
             let program = std::env::current_exe();
-            let login = program.and_then(|p| set_starts_at_login(&p, settings.watch));
+            let login = program.and_then(|p| set_starts_at_login(&p, watch));
             if let Err(error) = login {
                 let problem = Problem::LoginFailed(error.to_string());
                 lock(shared).problems.push(problem);
@@ -440,14 +456,25 @@ pub(crate) fn key(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// Forgets the results of the scan before, unless it is still running.
-fn prepare(shared: &mut Shared) {
+/// Adds these files to the scan in progress, or to a new one. The lock is held
+/// meanwhile: see [`Scans::finish`].
+fn ask(shared: &mut Shared, scans: &Sender<ScanOrder>, paths: Vec<PathBuf>) {
     if !shared.scan.is_busy() {
-        shared.scan = Scan {
+        shared.start_again();
+    }
+    let stops = shared.stops;
+    // Only fails at the end of the program.
+    let _ = scans.send(ScanOrder { paths, stops });
+}
+
+impl Shared {
+    /// Forgets the results of the scan before.
+    fn start_again(&mut self) {
+        self.scan = Scan {
             state: ScanState::Starting,
             ..Scan::default()
         };
-        shared.actions.clear();
+        self.actions.clear();
     }
 }
 
@@ -459,7 +486,7 @@ pub(crate) fn start_scanner(detections: Detections) -> Result<Scanner, String> {
 
 /// The thread that scans what the user chose.
 struct Scans {
-    orders: Receiver<Vec<PathBuf>>,
+    orders: Receiver<ScanOrder>,
     shared: Arc<Mutex<Shared>>,
     stop: Arc<AtomicBool>,
     wake: Wake,
@@ -474,41 +501,33 @@ impl Scans {
             // The process is kept for some time, because its start is slow, but
             // not for ever, because it uses memory.
             let paths = match self.orders.recv_timeout(IDLE) {
-                Ok(paths) => paths,
+                Ok(order) => order.paths,
                 Err(RecvTimeoutError::Timeout) => {
                     scanner = None;
                     continue;
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
             };
-            let mut waiting = VecDeque::from([paths]);
-            prepare(&mut lock(&self.shared));
             let date = self.list_date();
             if scanner.as_ref().is_none_or(|(_, used)| *used != date) {
                 scanner = None;
                 match self.start() {
                     Ok(started) => scanner = Some((started, date)),
-                    Err(problem) => self.finish(ScanState::Failed(problem)),
+                    Err(problem) => {
+                        // What was asked meanwhile would fail in the same way.
+                        while self.finish(ScanState::Failed(problem.clone())).is_some() {}
+                    }
                 }
             }
             let Some((scanner, _)) = &mut scanner else {
-                // What was asked meanwhile would fail in the same way.
-                while self.orders.try_recv().is_ok() {}
                 continue;
             };
-            let mut result = ControlFlow::Continue(());
-            while let Some(paths) = waiting.pop_front() {
-                result = scan_all(&paths, scanner, |step| self.tell(step));
-                if result.is_break() {
-                    break;
-                }
-                waiting.extend(self.orders.try_iter());
-            }
-            if result.is_break() {
-                while self.orders.try_recv().is_ok() {}
-                self.finish(ScanState::Stopped);
-            } else {
-                self.finish(ScanState::Finished);
+            let mut next = Some(paths);
+            while let Some(paths) = next {
+                next = match scan_all(&paths, scanner, |step| self.tell(step)) {
+                    ControlFlow::Continue(()) => self.finish(ScanState::Finished),
+                    ControlFlow::Break(()) => self.finish(ScanState::Stopped),
+                };
             }
         }
     }
@@ -528,10 +547,21 @@ impl Scans {
         start_scanner(detections)
     }
 
-    fn finish(&self, state: ScanState) {
-        lock(&self.shared).scan.state = state;
+    /// Writes how the scan ended, unless something else was asked: it is then
+    /// returned. Nothing can be asked during this, because of the lock.
+    fn finish(&self, state: ScanState) -> Option<Vec<PathBuf>> {
+        let mut shared = lock(&self.shared);
         self.stop.store(false, Ordering::Relaxed);
+        let stops = shared.stops;
+        let next = self.orders.try_iter().find(|order| order.stops == stops);
+        if next.is_none() {
+            shared.scan.state = state;
+        } else if shared.scan.state == ScanState::Stopping {
+            shared.start_again();
+        }
+        drop(shared);
         (self.wake)();
+        next.map(|order| order.paths)
     }
 
     fn tell(&self, step: Step) -> ControlFlow<()> {
@@ -562,7 +592,7 @@ struct Look {
     folder: PathBuf,
     shared: Arc<Mutex<Shared>>,
     wake: Wake,
-    scans: Sender<Vec<PathBuf>>,
+    scans: Sender<ScanOrder>,
 }
 
 impl Look {
@@ -588,8 +618,7 @@ impl Look {
                 shared.attention = Some(Attention::Show);
                 if !paths.is_empty() {
                     shared.scan_was_asked = true;
-                    prepare(&mut shared);
-                    let _ = self.scans.send(paths);
+                    ask(&mut shared, &self.scans, paths);
                 }
             }
 
@@ -692,4 +721,66 @@ fn read_list(folder: Option<&Path>) -> (List, HashMap<String, String>) {
         last: None,
     };
     (list, explanations)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A scan that has found one file, and the way to ask for others.
+    fn running() -> (Scans, Tasks) {
+        let (scans, orders) = mpsc::channel();
+        let tasks = Tasks {
+            shared: Arc::default(),
+            wake: Arc::new(|| ()),
+            scans,
+            stop: Arc::default(),
+            login_change: Arc::default(),
+            folder: None,
+        };
+        let coverage = malyx_core::Coverage::new(1, 1, 1, vec![]);
+        let report = Report::new("a".into(), None, None, vec![], coverage);
+        let mut shared = tasks.lock();
+        shared.scan.state = ScanState::Running;
+        shared.scan.add(report);
+        drop(shared);
+        let thread = Scans {
+            orders,
+            shared: Arc::clone(&tasks.shared),
+            stop: Arc::clone(&tasks.stop),
+            wake: Arc::clone(&tasks.wake),
+            folder: None,
+        };
+        (thread, tasks)
+    }
+
+    #[test]
+    fn what_is_asked_at_the_end_of_a_scan_is_added_to_it() {
+        let (thread, tasks) = running();
+        tasks.scan(vec!["b".into()]);
+        assert_eq!(thread.finish(ScanState::Finished), Some(vec!["b".into()]));
+        assert_eq!(tasks.lock().scan.state, ScanState::Running);
+        assert_eq!(tasks.lock().scan.total(), 1);
+        assert_eq!(thread.finish(ScanState::Finished), None);
+        assert_eq!(tasks.lock().scan.state, ScanState::Finished);
+        // Then, it is another scan.
+        tasks.scan(vec!["c".into()]);
+        assert_eq!(tasks.lock().scan.total(), 0);
+    }
+
+    #[test]
+    fn a_stop_gives_up_what_was_asked_before_only() {
+        let (thread, tasks) = running();
+        tasks.scan(vec!["b".into()]);
+        tasks.stop_scan();
+        tasks.scan(vec!["c".into()]);
+        assert!(thread.tell(Step::Next("d".into())).is_break());
+        assert_eq!(thread.finish(ScanState::Stopped), Some(vec!["c".into()]));
+        assert_eq!(tasks.lock().scan.state, ScanState::Starting);
+        assert_eq!(tasks.lock().scan.total(), 0);
+        assert!(thread.tell(Step::Next("c".into())).is_continue());
+        tasks.stop_scan();
+        assert_eq!(thread.finish(ScanState::Stopped), None);
+        assert_eq!(tasks.lock().scan.state, ScanState::Stopped);
+    }
 }
