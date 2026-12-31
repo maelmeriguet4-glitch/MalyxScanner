@@ -83,7 +83,10 @@ pub(crate) fn run(args: &Args) -> anyhow::Result<()> {
         }
     }
     let font = fs::read_to_string("crates/malyx-app/fonts/OFL.txt")?;
-    texts.entry(font).or_default().insert("Inter (font)".into());
+    texts
+        .entry(font)
+        .or_default()
+        .insert("Atkinson Hyperlegible Next (font)".into());
 
     let mut notices = String::from(
         "Malyx is under the Apache 2.0 licence. It contains the work of many other people, \

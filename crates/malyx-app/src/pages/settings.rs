@@ -1,30 +1,25 @@
-//! The list of known malware, the language, and what Malyx is.
+//! The list of known malware, the language, the colours, and what Malyx is.
 
-use egui::{Button, RichText, Spinner, Ui};
+use egui::{RichText, Ui};
 use malyx_service::{Installed, Updates};
 
+use super::scan::working;
 use crate::app::{Order, View};
 use crate::dialog::Purpose;
-use crate::style::{DANGER, GOOD, WARNING};
+use crate::style::palette;
 use crate::tasks::ListState;
 use crate::text::{self, Language};
-use crate::widgets::{button, main_button, plain_card, quiet, strong, title};
+use crate::widgets::{button, choice, next_section, quiet, section, small, strong};
 
 pub(crate) fn draw(ui: &mut Ui, view: &mut View<'_>) {
     let texts = view.texts;
-    title(ui, texts.settings, "");
-    plain_card(ui, |ui| {
-        ui.label(strong(texts.detections).size(17.0));
-        list(ui, view);
-    });
-    ui.add_space(8.0);
-    plain_card(ui, |ui| {
-        ui.label(strong(texts.language).size(17.0));
+    section(ui, texts.detections, |ui| list(ui, view));
+
+    next_section(ui);
+    section(ui, texts.language, |ui| {
         ui.horizontal(|ui| {
             for language in Language::ALL {
-                let is_used = language == view.language;
-                let choice = Button::selectable(is_used, language.name());
-                if ui.add(choice).clicked() && !is_used {
+                if choice(ui, language.name(), language == view.language) {
                     view.order(Order::Change(Box::new(move |settings| {
                         settings.language = Some(language.code().to_owned());
                     })));
@@ -32,32 +27,51 @@ pub(crate) fn draw(ui: &mut Ui, view: &mut View<'_>) {
             }
         });
     });
-    ui.add_space(8.0);
-    plain_card(ui, |ui| {
-        let name = format!("{} : Malyx {}", texts.about, env!("CARGO_PKG_VERSION"));
-        ui.label(strong(&name).size(17.0));
+
+    next_section(ui);
+    section(ui, texts.theme, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            let chosen = view.shared.settings.theme.as_deref();
+            // Another word is the same as nothing.
+            let chosen = chosen.filter(|chosen| ["light", "dark"].contains(chosen));
+            for (theme, name) in [
+                (None, texts.theme_system),
+                (Some("light"), texts.theme_light),
+                (Some("dark"), texts.theme_dark),
+            ] {
+                if choice(ui, name, theme == chosen) {
+                    view.order(Order::Change(Box::new(move |settings| {
+                        settings.theme = theme.map(str::to_owned);
+                    })));
+                }
+            }
+        });
+    });
+
+    next_section(ui);
+    section(ui, texts.about, |ui| {
+        let name = format!("Malyx {}", env!("CARGO_PKG_VERSION"));
+        ui.label(strong(&name));
         ui.label(texts.about_means);
         quiet(ui, env!("CARGO_PKG_REPOSITORY"));
-        quiet(ui, texts.letters);
+        small(ui, texts.letters, palette(ui).quiet);
     });
 }
 
 fn list(ui: &mut Ui, view: &mut View<'_>) {
     let texts = view.texts;
+    let palette = palette(ui);
     let list = &view.shared.list;
     if let Some((rules, known, created)) = list.content {
         ui.label(text::list(view.language, rules, known, created));
         if let Some(days) = created.and_then(Updates::is_old) {
             let text = text::old_list(view.language, days);
-            ui.label(RichText::new(text).color(WARNING));
+            ui.label(RichText::new(text).color(palette.warning));
         }
     }
     match &list.state {
         ListState::Updating => {
-            ui.horizontal(|ui| {
-                ui.add(Spinner::new().size(18.0));
-                ui.label(texts.updating);
-            });
+            working(ui, texts.updating);
             return;
         }
         ListState::Missing => {
@@ -65,25 +79,26 @@ fn list(ui: &mut Ui, view: &mut View<'_>) {
         }
         ListState::Damaged(reason) => {
             let reason = malyx_core::printable(reason);
-            ui.label(RichText::new(reason).color(DANGER));
+            ui.label(RichText::new(reason).color(palette.danger));
         }
         ListState::Unknown | ListState::Installed => {}
     }
     match &list.last {
         Some(Ok(Installed::Already { .. })) => {
-            ui.label(RichText::new(texts.up_to_date).color(GOOD));
+            ui.label(RichText::new(texts.up_to_date).color(palette.good));
         }
         Some(Ok(Installed::New { .. })) => {
-            ui.label(RichText::new(texts.updated).color(GOOD));
+            ui.label(RichText::new(texts.updated).color(palette.good));
         }
         Some(Err(problem)) => {
             let text = text::update_problem(view.language, problem);
-            ui.label(RichText::new(text).color(DANGER));
+            ui.label(RichText::new(text).color(palette.danger));
         }
         None => {}
     }
+    ui.add_space(4.0);
     ui.horizontal(|ui| {
-        if main_button(ui, texts.update) {
+        if button(ui, texts.update) {
             view.order(Order::Update);
         }
         if button(ui, texts.update_from_file) {

@@ -1,30 +1,34 @@
 //! The files that can no longer be opened by mistake.
 
-use egui::{RichText, Spinner, Ui};
+use egui::{RichText, Ui};
+use malyx_core::{Strength, Verdict};
 use malyx_service::{Item, Stored};
 
+use super::scan::working;
 use crate::app::{Confirm, Order, View};
-use crate::style::{DANGER, GOOD, WARNING};
+use crate::style::palette;
 use crate::tasks::Action;
 use crate::text;
-use crate::widgets::{button, card, line, path, plain_card, quiet, strong, title};
+use crate::widgets::{Mark, button, empty, path, quiet, row, separation, small, strong};
 
 pub(crate) fn draw(ui: &mut Ui, view: &mut View<'_>) {
     let texts = view.texts;
     let shared = view.shared;
-    title(ui, texts.quarantine, texts.quarantine_means);
     // A restored file is no longer in the list.
     for action in shared.actions.values() {
         if let Action::Restored(place) = action {
-            card(ui, GOOD, |ui| {
-                let shown = view.show(ui, place);
-                ui.label(text::restored(view.language, &shown));
-            });
+            let shown = view.show(ui, place);
+            let text = text::restored(view.language, &shown);
+            ui.label(strong(&text).color(palette(ui).good));
+            ui.add_space(12.0);
         }
     }
     if shared.stored.is_empty() {
-        plain_card(ui, |ui| ui.label(strong(texts.quarantine_empty)));
+        empty(ui, texts.quarantine_empty, texts.quarantine_means);
+        return;
     }
+    quiet(ui, texts.quarantine_means);
+    ui.add_space(14.0);
     for stored in &shared.stored {
         match stored {
             Stored::Item(item) => {
@@ -32,27 +36,27 @@ pub(crate) fn draw(ui: &mut Ui, view: &mut View<'_>) {
             }
             Stored::Damaged { id, reason } => {
                 ui.push_id(id, |ui| {
-                    card(ui, WARNING, |ui| {
-                        let action = shared.actions.get(id);
-                        buttons(ui, view, id, false, action, |ui, _| {
-                            path(ui, strong(texts.damaged_copy));
-                        });
+                    let mark = Some(Mark::Attention);
+                    line(ui, view, id, mark, false, |ui, _| {
+                        path(ui, strong(texts.damaged_copy));
                         quiet(ui, &malyx_core::printable(&format!("{id}: {reason}")));
-                        failure(ui, view, action);
                     });
                 });
             }
         }
     }
+    separation(ui);
 }
 
 fn item(ui: &mut Ui, view: &mut View<'_>, item: &Item) {
-    let action = view.shared.actions.get(&item.id);
-    plain_card(ui, |ui| {
-        buttons(ui, view, &item.id, true, action, |ui, view| {
-            view.name(ui, item.path());
-        });
-        view.folder(ui, item.path());
+    let mut strengths = item.reasons.iter().map(|reason| reason.strength);
+    let mark = match item.reasons.is_empty() {
+        true => None,
+        false if strengths.any(|one| one == Strength::Proof) => Some(Verdict::Malicious.into()),
+        false => Some(Verdict::NeedsReview.into()),
+    };
+    line(ui, view, &item.id, mark, true, |ui, view| {
+        view.name(ui, item.path());
         for reason in &item.reasons {
             let text = text::evidence(view.language, reason, &view.shared.explanations);
             ui.label(text);
@@ -60,28 +64,30 @@ fn item(ui: &mut Ui, view: &mut View<'_>, item: &Item) {
         if item.reasons.is_empty() {
             ui.label(view.texts.you_chose);
         }
+        view.folder(ui, item.path());
         let size = text::size(view.language, item.size);
-        quiet(ui, &format!("{} · {size}", view.when(item.date)));
-        failure(ui, view, action);
+        let text = format!("{}, {size}", view.when(item.date));
+        small(ui, &text, palette(ui).quiet);
     });
 }
 
-fn buttons(
+fn line(
     ui: &mut Ui,
     view: &mut View<'_>,
     id: &str,
+    mark: Option<Mark>,
     can_restore: bool,
-    action: Option<&Action>,
-    name: impl FnOnce(&mut Ui, &mut View<'_>),
+    content: impl FnOnce(&mut Ui, &mut View<'_>),
 ) {
     let texts = view.texts;
+    let action = view.shared.actions.get(id);
     let mut asked = None;
-    line(
+    row(
         ui,
+        mark,
         |ui| {
             if matches!(action, Some(Action::Running)) {
-                ui.label(texts.in_progress);
-                ui.add(Spinner::new().size(16.0));
+                working(ui, texts.in_progress);
                 return;
             }
             if button(ui, texts.destroy) {
@@ -91,16 +97,15 @@ fn buttons(
                 asked = Some(Confirm::Restore);
             }
         },
-        |ui| name(ui, view),
+        |ui| {
+            content(ui, view);
+            if let Some(Action::Failed(error)) = action {
+                let text = text::quarantine_error(view.language, error);
+                ui.label(RichText::new(text).color(palette(ui).danger));
+            }
+        },
     );
     if let Some(confirm) = asked {
         view.order(Order::Confirm(confirm, id.to_owned()));
-    }
-}
-
-fn failure(ui: &mut Ui, view: &View<'_>, action: Option<&Action>) {
-    if let Some(Action::Failed(error)) = action {
-        let text = text::quarantine_error(view.language, error);
-        ui.label(RichText::new(text).color(DANGER));
     }
 }

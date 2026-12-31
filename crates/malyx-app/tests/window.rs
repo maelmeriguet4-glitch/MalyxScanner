@@ -17,8 +17,11 @@ use std::time::{Duration, Instant};
 use malyx_service::{Background, Quarantine, Settings};
 use screen::Screen;
 
-const DANGER: [u8; 3] = [0xFF, 0x7B, 0x86];
-const ACCENT: [u8; 3] = [0x4C, 0xD7, 0xFF];
+/// The drawing of a malicious file, in the light and in the dark.
+const RED: [u8; 3] = [0xB3, 0x30, 0x1F];
+/// The band at the top, when the protection is on, and when it is not.
+const GREEN: [u8; 3] = [0x1C, 0x6B, 0x4A];
+const YELLOW: [u8; 3] = [0xEF, 0xB6, 0x2E];
 
 /// The colours of the screen, as red, green and blue.
 struct Picture {
@@ -79,7 +82,9 @@ impl Window {
             process,
             screen,
         };
-        window.wait("the window is empty", |picture| picture.count(ACCENT) > 500);
+        window.wait("the window is empty", |picture| {
+            picture.count(GREEN).max(picture.count(YELLOW)) > 10_000
+        });
         window
     }
 
@@ -126,9 +131,9 @@ fn an_installer_closes_the_window() {
     Window::open(window.folder, &[]).close();
 }
 
-/// The colour of the verdict appears.
+/// The drawing of the verdict appears.
 fn is_malicious(picture: &Picture) -> bool {
-    picture.count(DANGER) > 50
+    picture.count(RED) > 50
 }
 
 #[test]

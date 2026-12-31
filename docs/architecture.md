@@ -202,6 +202,12 @@ The program `malyx-app` runs as up to three kinds of processes:
 - The window is drawn by the processor, with [egui](https://github.com/emilk/egui). This
   takes about 5 ms per image and 45 MB of memory, against 115 MB in our trial with OpenGL.
   It also works on a computer without a graphics card.
+- Colours have a meaning: the band at the top is green when folders are watched, yellow when
+  they are not, and red when something prevents it. Each verdict also has its own shape and
+  its own words, for those who do not tell colours apart. A test measures that every text can
+  be read on its background.
+- The page is light or dark like the computer, unless the user chooses. Windows tells it to
+  the window. On Linux, Malyx asks the desktop portal with `gdbus`.
 - Texts exist in English and in French, and the compiler refuses a text that lacks one of
   them. The language of the computer is used unless the user chooses.
 - When the protection is turned on, Malyx starts with the computer: `Run` key of the user on

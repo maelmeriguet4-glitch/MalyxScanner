@@ -13,17 +13,25 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::window::{Icon, Theme, UserAttentionType, Window, WindowId};
+use winit::window::{Icon, UserAttentionType, Window, WindowId};
 
-use crate::app::{App, Page, SHIELD, SHIELD_SIZE};
+use crate::app::{App, Page};
 use crate::paint::{Canvas, Painter};
-use crate::style::BACK;
+use crate::style::Palette;
 use crate::tasks::{Attention, Tasks, Wake};
+
+/// The shield of the project, 96 pixels wide and high, as red, green, blue and
+/// opacity. Made from `packaging/malyx.svg`.
+const ICON: &[u8] = include_bytes!("../icon-96.rgba");
+const ICON_SIZE: u32 = 96;
 
 /// What the other threads tell the window.
 pub(crate) enum Message {
     /// Draw again, at this time.
     Draw(Instant),
+    /// The colours that the desktop prefers.
+    #[cfg(not(windows))]
+    Theme(egui::Theme),
     #[cfg(windows)]
     ScreenReader(egui_winit::accesskit_winit::Event),
 }
@@ -74,12 +82,20 @@ pub(crate) fn open(page: Page, paths: Vec<PathBuf>) -> anyhow::Result<()> {
     tasks.scan(paths);
     let app = App::new(tasks, page, malyx_sys::language());
     app.prepare(&context);
+    #[cfg(not(windows))]
+    let desktop = {
+        let (sender, desktop) = std::sync::mpsc::channel();
+        std::thread::spawn(move || crate::theme::of_the_desktop().map(|theme| sender.send(theme)));
+        desktop
+    };
     let mut handler = Handler {
-        #[cfg(windows)]
+        #[cfg(not(windows))]
+        desktop,
         proxy: events.create_proxy(),
         context,
         app,
         shown: None,
+        frame: None,
         clipboard: RefCell::new(None),
         next: None,
         failure: None,
@@ -100,11 +116,15 @@ struct Shown {
 }
 
 struct Handler {
-    #[cfg(windows)]
+    /// The colours that the desktop prefers, at the start.
+    #[cfg(not(windows))]
+    desktop: std::sync::mpsc::Receiver<egui::Theme>,
     proxy: winit::event_loop::EventLoopProxy<Message>,
     context: egui::Context,
     app: App,
     shown: Option<Shown>,
+    /// The colours asked for the title of the window.
+    frame: Option<Option<egui::Theme>>,
     /// Kept open: on Linux, what is copied disappears with it.
     clipboard: RefCell<Option<arboard::Clipboard>>,
     /// When to draw again.
@@ -134,6 +154,13 @@ impl ApplicationHandler<Message> for Handler {
             Message::Draw(when) => {
                 self.draw_at(when);
                 self.ask_attention(events);
+            }
+            #[cfg(not(windows))]
+            Message::Theme(theme) => {
+                if let Some(shown) = &mut self.shown {
+                    shown.state.egui_input_mut().system_theme = Some(theme);
+                    self.draw_at(Instant::now());
+                }
             }
             #[cfg(windows)]
             Message::ScreenReader(event) => {
@@ -167,6 +194,18 @@ impl ApplicationHandler<Message> for Handler {
                 }
             }
             event => {
+                // The desktop may have other colours now. Windows also gives them to
+                // the title, whatever was asked.
+                if matches!(
+                    event,
+                    WindowEvent::Focused(true) | WindowEvent::ThemeChanged(_)
+                ) {
+                    self.frame = None;
+                }
+                #[cfg(not(windows))]
+                if event == WindowEvent::Focused(true) {
+                    ask_theme(self.proxy.clone());
+                }
                 let answer = shown.state.on_window_event(&shown.window, &event);
                 if answer.repaint {
                     shown.window.request_redraw();
@@ -185,13 +224,11 @@ impl ApplicationHandler<Message> for Handler {
 
 impl Handler {
     fn show(&self, events: &ActiveEventLoop) -> anyhow::Result<Shown> {
-        let side = SHIELD_SIZE as u32;
         let attributes = Window::default_attributes()
             .with_title("Malyx")
             .with_inner_size(LogicalSize::new(1040.0, 720.0))
             .with_min_inner_size(LogicalSize::new(760.0, 480.0))
-            .with_window_icon(Icon::from_rgba(SHIELD.to_vec(), side, side).ok())
-            .with_theme(Some(Theme::Dark))
+            .with_window_icon(Icon::from_rgba(ICON.to_vec(), ICON_SIZE, ICON_SIZE).ok())
             // Shown once it is ready: the screen readers ask for it.
             .with_visible(false);
         let attributes = name(attributes);
@@ -200,10 +237,18 @@ impl Handler {
         let screen = softbuffer::Context::new(Rc::clone(&window)).map_err(error)?;
         let surface = softbuffer::Surface::new(&screen, Rc::clone(&window)).map_err(error)?;
         let scale = Some(window.scale_factor() as f32);
+        let theme = window.theme();
+        #[cfg(not(windows))]
+        let theme = {
+            // Without it, the window would be light for an instant. An answer that
+            // comes later is asked again.
+            let wait = Duration::from_millis(250);
+            theme.or_else(|| self.desktop.recv_timeout(wait).ok().map(frame_theme))
+        };
         let root = egui::ViewportId::ROOT;
         #[allow(unused_mut, reason = "changed on Windows only")]
         let mut state =
-            egui_winit::State::new(self.context.clone(), root, events, scale, None, None);
+            egui_winit::State::new(self.context.clone(), root, events, scale, theme, None);
         #[cfg(windows)]
         state.init_accesskit(events, &window, self.proxy.clone());
         window.set_visible(true);
@@ -267,6 +312,8 @@ impl Handler {
         let app = &mut self.app;
         let output = self.context.run_ui(input, |ui| app.draw(ui));
 
+        self.color_frame();
+
         for command in &output.platform_output.commands {
             if let egui::OutputCommand::CopyText(text) = command {
                 self.copy(text);
@@ -284,7 +331,8 @@ impl Handler {
         let error = |error: softbuffer::SoftBufferError| anyhow::anyhow!("{error}");
         shown.surface.resize(width, height).map_err(error)?;
         let mut pixels = shown.surface.buffer_mut().map_err(error)?;
-        pixels.fill(u32::from_be_bytes([0, BACK.r(), BACK.g(), BACK.b()]));
+        let page = Palette::of(self.context.theme()).page;
+        pixels.fill(u32::from_be_bytes([0, page.r(), page.g(), page.b()]));
         let mut canvas = Canvas {
             pixels: &mut pixels,
             width: size.width as usize,
@@ -299,6 +347,20 @@ impl Handler {
         Ok(())
     }
 
+    /// The title of the window follows the colours of the page.
+    fn color_frame(&mut self) {
+        let choice = self.context.options(|options| options.theme_preference);
+        // Windows does it alone, and then tells when they change.
+        let is_known = cfg!(windows) && choice == egui::ThemePreference::System;
+        let theme = (!is_known).then(|| self.context.theme());
+        if self.frame != Some(theme)
+            && let Some(shown) = &self.shown
+        {
+            shown.window.set_theme(theme.map(frame_theme));
+            self.frame = Some(theme);
+        }
+    }
+
     fn copy(&self, text: &str) {
         let mut clipboard = self.clipboard.borrow_mut();
         if clipboard.is_none() {
@@ -309,6 +371,24 @@ impl Handler {
             let _ = clipboard.set_text(text);
         }
     }
+}
+
+fn frame_theme(theme: egui::Theme) -> winit::window::Theme {
+    match theme {
+        egui::Theme::Light => winit::window::Theme::Light,
+        egui::Theme::Dark => winit::window::Theme::Dark,
+    }
+}
+
+/// The answer comes as a message.
+#[cfg(not(windows))]
+fn ask_theme(proxy: winit::event_loop::EventLoopProxy<Message>) {
+    std::thread::spawn(move || {
+        if let Some(theme) = crate::theme::of_the_desktop() {
+            // Only fails at the end of the program.
+            let _ = proxy.send_event(Message::Theme(theme));
+        }
+    });
 }
 
 /// Joins the window to the icon of the application in the desktops of Linux.

@@ -77,6 +77,9 @@ texts! {
     not_protected: "Protection is off", "Protection arrêtée";
     protection_starts: "Protection is starting", "Protection en démarrage";
     protection_fails: "Protection has a problem", "Problème de protection";
+    only_scans: "Malyx only scans what you give it.", "Malyx analyse seulement ce que vous lui donnez.";
+    one_moment: "One moment…", "Un instant…";
+    see_protection: "The Protection page says why.", "La page Protection dit pourquoi.";
 
     drop_here: "Drop files or folders here", "Déposez des fichiers ou des dossiers ici";
     drop_now: "Drop them to scan them", "Lâchez pour les analyser";
@@ -133,6 +136,8 @@ texts! {
     history_empty: "Nothing found so far.", "Rien trouvé pour l'instant.";
     history_means: "What was found in the watched folders appears here.", "Ce qui est trouvé dans les dossiers surveillés apparaît ici.";
     still_there: "Still in its folder", "Toujours dans son dossier";
+    see_quarantine: "Show the quarantine", "Voir la quarantaine";
+    scan_again: "Scan it again", "L'analyser de nouveau";
     gone: "No longer in its folder", "Plus dans son dossier";
 
     quarantine_empty: "The quarantine is empty.", "La quarantaine est vide.";
@@ -158,9 +163,13 @@ texts! {
     up_to_date: "You already have the last update.", "Vous avez déjà la dernière mise à jour.";
     updated: "The update is installed.", "La mise à jour est installée.";
     language: "Language", "Langue";
+    theme: "Colours", "Couleurs";
+    theme_system: "Like the computer", "Comme l'ordinateur";
+    theme_light: "Light", "Claires";
+    theme_dark: "Dark", "Sombres";
     about: "About", "À propos";
     about_means: "Malyx is free and open source, under the Apache 2.0 licence. It never sends your files, and only uses the network when you ask for an update.", "Malyx est gratuit et son code est ouvert, sous licence Apache 2.0. Il n'envoie jamais vos fichiers, et n'utilise le réseau que quand vous demandez une mise à jour.";
-    letters: "Letters: Inter, under the SIL Open Font License 1.1.", "Lettres : Inter, sous licence SIL Open Font License 1.1.";
+    letters: "Letters: Atkinson Hyperlegible Next, made by the Braille Institute so that none looks like another, under the SIL Open Font License 1.1.", "Lettres : Atkinson Hyperlegible Next, dessinées par le Braille Institute pour qu'aucune ne ressemble à une autre, sous licence SIL Open Font License 1.1.";
 
     no_dialog: "The program that chooses files is missing: install zenity or kdialog, or drop the files in this window.", "Le programme qui choisit les fichiers manque : installez zenity ou kdialog, ou déposez les fichiers dans cette fenêtre.";
     settings_damaged: "Your settings could not be read. The first ones are used, and nothing is watched.", "Vos réglages n'ont pas pu être lus. Ceux du début sont utilisés, et rien n'est surveillé.";
@@ -200,6 +209,22 @@ pub(crate) fn and_others(language: Language, count: u64) -> String {
     match language {
         Language::English => format!("And {files} more."),
         Language::French => format!("Et {files} de plus."),
+    }
+}
+
+/// What the background watch does.
+pub(crate) fn watching(language: Language, folders: &[std::path::PathBuf]) -> String {
+    let what = match (language, folders) {
+        (_, [folder]) => {
+            let name = folder.file_name().unwrap_or(folder.as_os_str());
+            printable(&name.to_string_lossy())
+        }
+        (Language::English, _) => format!("{} folders", folders.len()),
+        (Language::French, _) => format!("{} dossiers", folders.len()),
+    };
+    match language {
+        Language::English => format!("Malyx watches {what}."),
+        Language::French => format!("Malyx surveille {what}."),
     }
 }
 
