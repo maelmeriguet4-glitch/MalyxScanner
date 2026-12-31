@@ -15,6 +15,9 @@ fn malyx(folder: &Path, args: &[&str]) -> Output {
     let output = Command::new(env!("CARGO_BIN_EXE_malyx"))
         .current_dir(folder)
         .args(args)
+        // An update installed on this computer would change the results.
+        .env("LOCALAPPDATA", folder)
+        .env("XDG_DATA_HOME", folder)
         .output()
         .unwrap();
     // Only displayed if the test fails.

@@ -34,21 +34,30 @@ pub fn serve() -> io::Result<()> {
 
     let Request::Load {
         rules,
-        known_trusted,
+        known,
         limit_ms,
     } = receive(&mut parent, REQUEST_LIMIT)?
     else {
         return Err(io::Error::other("the rules must come first"));
     };
-    let known = receive_bytes(&mut parent, REQUEST_LIMIT)?;
-    let loaded = RuleSet::load(&rules).map_err(|error| error.to_string());
-    let loaded = loaded.and_then(|rules| {
-        let known = Known::from_bytes(known).map_err(|error| error.to_string())?;
-        Ok((rules, known.trust(known_trusted)))
-    });
-    let (rules, known) = match loaded {
-        Ok(loaded) => loaded,
-        Err(reason) => return send(&mut parent, &Answer::CannotStart { reason }),
+    let mut lists = vec![];
+    for trusted in known {
+        let list = Known::from_bytes(receive_bytes(&mut parent, REQUEST_LIMIT)?);
+        lists.push(list.map(|list| list.trust(trusted)));
+    }
+    let known: Vec<Known> = match lists.into_iter().collect() {
+        Ok(known) => known,
+        Err(error) => {
+            let reason = error.to_string();
+            return send(&mut parent, &Answer::CannotStart { reason });
+        }
+    };
+    let rules = match RuleSet::load(&rules) {
+        Ok(rules) => rules,
+        Err(error) => {
+            let reason = error.to_string();
+            return send(&mut parent, &Answer::CannotStart { reason });
+        }
     };
     let ready = Answer::Ready {
         rules: rules.len(),

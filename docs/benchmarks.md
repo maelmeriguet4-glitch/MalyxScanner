@@ -115,7 +115,9 @@ on Linux:
 | 200 MB in a ZIP | 177 | 178 |
 | JavaScript with one long text in base64 | 143 | 157 |
 
-Reading the million lines of `--known` adds about 0.5 s when the program starts. Then the
+With an update of a million fingerprints, checking the signature and loading the list add
+0.1 s when the program starts, and the main program needs 22 MB instead of 8 MB. Reading
+them from a text, with `--known`, adds about 0.5 s. Then the
 time of a scan does not change in a way that can be measured: 8,274 files take 12 to 15 s
 with or without the list.
 
@@ -151,7 +153,7 @@ These were measured with a prototype that is not in this repository.
 
 | Question | Result | Decision |
 |---|---|---|
-| Can rules load faster? | Yes. With native code in the package, 5,091 rules load in 32 ms instead of 617 ms. | Only once packages are signed (milestone 2): such a package can run code. |
+| Can rules load faster? | Yes. With native code in the package, 5,091 rules load in 32 ms instead of 617 ms. | Not needed yet: with 28 rules, a whole scan of a small file takes 0.2 s. Such a package can run code, so it would have to be signed. |
 | What does compiling cost? | 4.6 s and 165 MB for 5,091 rules. | Ship the default rules already compiled. |
 | Does a hostile file change anything? | A 101 MB file made of the text of the rules matches 304 of them, with 40 MB of private memory and in 1.1 s. | Nothing to do. |
 

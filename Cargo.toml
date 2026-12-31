@@ -17,6 +17,7 @@ malyx-formats = { path = "crates/malyx-formats" }
 malyx-known = { path = "crates/malyx-known" }
 malyx-rules = { path = "crates/malyx-rules" }
 malyx-sys = { path = "crates/malyx-sys" }
+malyx-update = { path = "crates/malyx-update" }
 malyx-worker = { path = "crates/malyx-worker" }
 
 aes = "0.9.4"
@@ -31,8 +32,11 @@ lzma-rust2 = { version = "0.27.0", default-features = false, features = ["std", 
 md-5 = "0.11.0"
 memchr = "2.8.4"
 memmap2 = "0.9.12"
+minisign = "0.11.0"
+minisign-verify = "0.3.2"
 miniz_oxide = "0.9.1"
 ruzstd = "0.9.1"
+semver = { version = "1.0.28", features = ["serde"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sevenz-rust2 = { version = "0.30.0", default-features = false, features = ["bzip2", "deflate", "ppmd"] }

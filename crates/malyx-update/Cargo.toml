@@ -1,0 +1,29 @@
+[package]
+name = "malyx-update"
+description = "Signed updates of the rules and known malware of Malyx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Accepts updates signed with a key that everybody has. Only for the tests.
+trial-key = []
+
+[dependencies]
+malyx-known.workspace = true
+malyx-rules.workspace = true
+minisign-verify.workspace = true
+miniz_oxide.workspace = true
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+minisign.workspace = true

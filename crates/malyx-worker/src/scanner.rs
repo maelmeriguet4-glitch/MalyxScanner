@@ -43,8 +43,8 @@ impl std::error::Error for StartError {}
 pub struct Detections {
     /// Rules, applied to the content.
     pub rules: RuleSource,
-    /// Fingerprints of known malware.
-    pub known: Known,
+    /// Lists of known malware. The first one that has a file decides.
+    pub known: Vec<Known>,
 }
 
 /// Scans files one after another, in a separate process with no rights.
@@ -91,7 +91,7 @@ impl Scanner {
 
     /// Number of known malware.
     pub fn known_count(&self) -> usize {
-        self.detections.known.len()
+        self.detections.known.iter().map(Known::len).sum()
     }
 
     /// How the worker process is restricted.
@@ -273,14 +273,14 @@ impl Worker {
 
         let request = Request::Load {
             rules: detections.rules.clone(),
-            known_trusted: detections.known.is_trusted(),
+            known: detections.known.iter().map(Known::is_trusted).collect(),
             limit_ms: u64::try_from(limit.as_millis()).unwrap_or(u64::MAX),
         };
         let worker = Self { process, answers };
-        let known = detections.known.as_bytes();
         let (worker, answer) = worker
             .exchange_with(&request, START_LIMIT, |process| {
-                send_bytes(process.writer(), known)
+                let mut known = detections.known.iter();
+                known.try_for_each(|list| send_bytes(process.writer(), list.as_bytes()))
             })
             .map_err(StartError)?;
         match answer {

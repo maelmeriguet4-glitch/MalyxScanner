@@ -4,6 +4,7 @@
 
 mod output;
 mod sarif;
+mod update;
 
 use std::fs::File;
 use std::io::{self, BufReader, Write};
@@ -16,6 +17,7 @@ use clap::{Parser, Subcommand};
 use malyx_core::{Coverage, Gap, Report, Verdict};
 use malyx_known::Known;
 use malyx_rules::RuleSource;
+use malyx_update::Update;
 use malyx_worker::{Detections, Scanner};
 use walkdir::WalkDir;
 
@@ -50,6 +52,11 @@ enum Command {
     /// 3 needs review, 4 incomplete analysis. The most serious one wins.
     #[command(verbatim_doc_comment)]
     Scan(ScanArgs),
+    /// Install the last rules and known malware of the Malyx project.
+    ///
+    /// This is the only command that uses the network, to download one file from
+    /// GitHub. An update that the project did not sign is refused.
+    Update(update::Args),
     /// Check that the process that opens files really is isolated.
     ///
     /// It tries to read a file, create a file, use the network, start a program
@@ -96,6 +103,7 @@ struct ScanArgs {
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Scan(args) => scan(&args).map(|summary| exit_code(&summary)),
+        Command::Update(args) => update::run(&args).map(|()| NOTHING_FOUND),
         Command::SelfTest => self_test(),
         Command::Worker => malyx_worker::serve()
             .map(|()| NOTHING_FOUND)
@@ -118,7 +126,7 @@ fn start(detections: Detections, limit: Duration) -> anyhow::Result<Scanner> {
 fn self_test() -> anyhow::Result<u8> {
     let detections = Detections {
         rules: RuleSource::Builtin,
-        known: Known::default(),
+        known: vec![],
     };
     let mut scanner = start(detections, Duration::from_secs(1))?;
     let attempts = scanner
@@ -133,18 +141,27 @@ fn self_test() -> anyhow::Result<u8> {
 }
 
 fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
-    let rules = match &args.rules {
-        Some(folder) => {
-            RuleSource::from_folder(folder).context("the detection rules could not be loaded")?
-        }
-        None => RuleSource::Builtin,
+    let update = update::installed()?;
+    let last_update = update.as_ref().map(Update::created);
+    let mut detections = Detections {
+        rules: RuleSource::Builtin,
+        known: vec![],
     };
-    let known = match &args.known {
-        Some(path) => read_known(path)
-            .with_context(|| format!("the list {} could not be loaded", path.display()))?,
-        None => Known::default(),
-    };
-    let detections = Detections { rules, known };
+    // Its list comes first: it gives proofs.
+    if let Some(update) = update {
+        let (rules, known) = update.into_detections()?;
+        detections.rules = rules;
+        detections.known.push(known);
+    }
+    if let Some(folder) = &args.rules {
+        detections.rules =
+            RuleSource::from_folder(folder).context("the detection rules could not be loaded")?;
+    }
+    if let Some(path) = &args.known {
+        let list = read_known(path)
+            .with_context(|| format!("the list {} could not be loaded", path.display()))?;
+        detections.known.push(list);
+    }
     let mut scanner = start(detections, Duration::from_secs(args.timeout))?;
 
     let format = if args.sarif {
@@ -158,6 +175,7 @@ fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
     let mut summary = Summary::new(
         scanner.rule_count(),
         scanner.known_count(),
+        last_update,
         args.rules.is_none(),
         scanner.isolation().clone(),
     );

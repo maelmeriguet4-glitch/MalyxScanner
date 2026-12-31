@@ -21,11 +21,11 @@ pub(crate) const REQUEST_LIMIT: u32 = 256 * 1024 * 1024;
 /// Sent to the worker. `Load` comes first, and only once.
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) enum Request {
-    /// Prepares the rules. The list of known malware follows this message.
+    /// Prepares the rules. The lists of known malware follow this message.
     Load {
         rules: RuleSource,
-        /// The list of known malware comes from the Malyx project.
-        known_trusted: bool,
+        /// For each list of known malware: it comes from the Malyx project.
+        known: Vec<bool>,
         limit_ms: u64,
     },
     /// Analyses the open file that follows this message.

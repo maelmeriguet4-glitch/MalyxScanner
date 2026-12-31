@@ -26,7 +26,8 @@ so no other code can forget it.
 | `malyx-core` | Verdict, evidence, coverage, report. Reads no file. |
 | `malyx-formats` | Real type of a file, from its bytes. Opens archives and documents. |
 | `malyx-known` | List of known malware, by the SHA-256 of their content. |
-| `malyx-rules` | Loads rules and runs YARA-X. Later: signed updates. |
+| `malyx-rules` | Loads rules and runs YARA-X. |
+| `malyx-update` | Checks who signed an update, then reads it. |
 | `malyx-sys` | Everything asked directly to the system: isolation, file mapping, signatures. The only place where `unsafe` is allowed. |
 | `malyx-worker` | Both sides of a scan: the program that opens files, and the isolated process that looks inside. |
 | `malyx-cli` | The `malyx` command. |
@@ -160,14 +161,16 @@ file has the fingerprint of a known malware, it is that malware, so this is a pr
   variants, which are the work of the rules.
 - A line that is not a fingerprint stops the program before the first scan.
 
-This version comes without a list. `--known FILE` reads yours: a text with one SHA-256 per
-line, that a name can follow.
+The program comes without a list: the updates will bring it. `--known FILE` adds yours: a
+text with one SHA-256 per line, that a name can follow.
 
 ## Where trust comes from
 
 - **Built-in rules** are part of the program and say whether they are a proof or a
   hint. A proof needs several texts that exist nowhere else. Each rule has two
   tests, and CI looks for false alarms in the files of Windows and Linux.
+- **Updates** can bring rules and known malware. They are believed like the built-in rules,
+  because only the project can sign them ([details](updates.md)).
 - **Rules given with `--rules`** are only hints, whatever they claim. So are the
   fingerprints given with `--known`: Malyx does not know who made the list.
 - **A valid signature** is displayed but never cancels evidence: signed malware
@@ -180,7 +183,7 @@ line, that a name can follow.
 ## Known limits of this preview
 
 - **Very few rules, and no list of known malware.** Most malware is not recognised. Both
-  will come with updates.
+  will come with updates, once the first one is published.
 - A file that takes control of the worker cannot reach the computer, but it can
   lie about itself and about the files scanned after it by the same worker.
 - Signatures are read by Windows itself, outside the isolated process. Malyx stays
