@@ -115,6 +115,17 @@ impl Window {
     }
 }
 
+#[test]
+#[ignore = "needs a screen"]
+fn an_installer_closes_the_window() {
+    let mut window = Window::open(tempfile::tempdir().unwrap(), &[]);
+    let pause = command(window.folder.path()).arg("pause").status().unwrap();
+    assert!(pause.success());
+    assert!(window.process.wait().unwrap().success());
+    // Opening it again ends the pause.
+    Window::open(window.folder, &[]).close();
+}
+
 /// The colour of the verdict appears.
 fn is_malicious(picture: &Picture) -> bool {
     picture.count(DANGER) > 50

@@ -27,12 +27,12 @@ mod mapped;
 use serde::{Deserialize, Serialize};
 
 pub use mapped::MappedFile;
-#[cfg(windows)]
-pub use platform::login;
 pub use platform::{
     Changes, Channel, Removable, WorkerProcess, downloads, is_being_written, language, open,
     restrict, signature,
 };
+#[cfg(windows)]
+pub use platform::{forget_container, login};
 
 /// Memory the worker process may use. Beyond, it is stopped.
 ///

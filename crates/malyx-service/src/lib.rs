@@ -22,7 +22,7 @@ mod text;
 mod updates;
 mod watch;
 
-pub use background::{Background, FolderState, Lock, Status};
+pub use background::{Background, End, FolderState, Lock, Status};
 pub use files::{Step, scan_all};
 pub use folders::{data_folder, downloads, is_part_of_the_system};
 pub use history::{Entry, History};

@@ -26,6 +26,25 @@ const LOOK: Duration = Duration::from_secs(2);
 /// Time before trying again after a failure.
 const RETRY: Duration = Duration::from_secs(30);
 
+/// Time given to an installer to replace the program.
+const PAUSE: Duration = Duration::from_secs(10 * 60);
+
+/// Time given to the window and to the watch to stop.
+const STOP: Duration = Duration::from_secs(30);
+
+/// Why [`Background::run`] stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// The user turned it off.
+    Off,
+    /// Another process already watches.
+    AlreadyRuns,
+    /// See [`Background::pause`].
+    Paused,
+    /// The program was replaced or removed: the new one must be started.
+    Replaced,
+}
+
 /// What the background watch is doing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
@@ -158,6 +177,43 @@ impl Background {
             .collect()
     }
 
+    fn pause_file(&self) -> PathBuf {
+        self.folder.join("paused")
+    }
+
+    /// Asks the window and the watch to stop, and waits for them: on Windows, a
+    /// program that runs cannot be replaced. They can start again after
+    /// [`Background::resume`], or after ten minutes if nobody calls it.
+    pub fn pause(&self) -> io::Result<()> {
+        if !self.folder.exists() {
+            return Ok(());
+        }
+        fs::write(self.pause_file(), "")?;
+        let start = Instant::now();
+        while self.is_locked("window") || self.is_locked("background") {
+            if start.elapsed() > STOP {
+                return Err(io::Error::other("Malyx is still running"));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        Ok(())
+    }
+
+    /// Cancels [`Background::pause`].
+    pub fn resume(&self) -> io::Result<()> {
+        match fs::remove_file(self.pause_file()) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
+    }
+
+    /// The program is being replaced: it must stop.
+    pub fn is_paused(&self) -> bool {
+        let date = date(&self.pause_file());
+        let age = date.and_then(|date| date.elapsed().ok());
+        age.is_some_and(|age| age < PAUSE)
+    }
+
     /// Starts the watch in another process, which survives this one. `program`
     /// must call [`Background::run`] when its argument is `background`.
     pub fn start(program: &Path) -> io::Result<()> {
@@ -176,44 +232,54 @@ impl Background {
         Ok(())
     }
 
-    /// Watches until the user chooses to stop, in this process. Returns at once
-    /// if another process already does. `alert` is called after something was
-    /// found and written in the history.
+    /// Watches in this process, until one of the reasons of [`End`]. `alert` is
+    /// called after something was found and written in the history.
     pub fn run(
         &self,
         start: impl Fn(Detections) -> Result<Scanner, String>,
         alert: impl Fn(),
-    ) -> io::Result<()> {
+    ) -> io::Result<End> {
         let Some(_lock) = self.lock("background")? else {
-            return Ok(());
+            return Ok(End::AlreadyRuns);
         };
+        let program = Program::this();
         // From the last time, or from a process that was stopped.
         let _ = fs::remove_file(self.status_file());
         let mut settings = Settings::load(&self.settings())?;
-        while settings.watch {
-            let result = self.watch(&mut settings, &start, &alert);
+        let end = loop {
+            let must_stop = || self.is_paused() || program.has_changed();
+            if self.is_paused() {
+                break End::Paused;
+            }
+            if program.has_changed() {
+                break End::Replaced;
+            }
+            if !settings.watch {
+                break End::Off;
+            }
+            let result = self.watch(&mut settings, &start, &alert, &must_stop);
             if let Err(problem) = result {
                 let problem = Some(problem);
                 self.tell(&Status {
                     folders: vec![],
                     problem,
                 });
-                self.wait_for_a_change();
+                self.wait_for_a_change(&must_stop);
             }
             if let Ok(new) = Settings::load(&self.settings()) {
                 settings = new;
             }
-        }
+        };
         let _ = fs::remove_file(self.status_file());
-        Ok(())
+        Ok(end)
     }
 
     /// Before trying again: at once if the user changes something.
-    fn wait_for_a_change(&self) {
+    fn wait_for_a_change(&self, must_stop: &impl Fn() -> bool) {
         let update = Updates::in_folder(&self.folder);
         let dates = || (date(&self.settings()), date(update.file()));
         let (start, before) = (Instant::now(), dates());
-        while start.elapsed() < RETRY && dates() == before {
+        while start.elapsed() < RETRY && dates() == before && !must_stop() {
             thread::sleep(LOOK);
         }
     }
@@ -232,6 +298,7 @@ impl Background {
         settings: &mut Settings,
         start: &impl Fn(Detections) -> Result<Scanner, String>,
         alert: &impl Fn(),
+        must_stop: &impl Fn() -> bool,
     ) -> Result<(), String> {
         let update = Updates::in_folder(&self.folder);
         let update_date = date(update.file());
@@ -272,7 +339,7 @@ impl Background {
                     return Err("the watch stopped by itself".into());
                 }
             }
-            if date(update.file()) != update_date {
+            if date(update.file()) != update_date || must_stop() {
                 return Ok(());
             }
             let new_date = date(&self.settings());
@@ -316,6 +383,25 @@ impl Status {
             slow,
         });
         self.folders.sort_by(|a, b| a.path.cmp(&b.path));
+    }
+}
+
+/// The file of a program that runs. On Linux, a new version can replace it.
+struct Program {
+    file: Option<(PathBuf, Option<SystemTime>)>,
+}
+
+impl Program {
+    fn this() -> Self {
+        let file = std::env::current_exe().ok();
+        Self {
+            file: file.map(|file| (file.clone(), date(&file))),
+        }
+    }
+
+    fn has_changed(&self) -> bool {
+        let file = self.file.as_ref();
+        file.is_some_and(|(file, before)| date(file) != *before)
     }
 }
 

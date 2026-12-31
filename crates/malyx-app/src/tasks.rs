@@ -74,6 +74,8 @@ pub(crate) enum Attention {
     Signal,
     /// The user opened the application again.
     Show,
+    /// An installer replaces the application.
+    Close,
 }
 
 /// Something to tell at the top of the window.
@@ -612,6 +614,11 @@ impl Look {
         let mut last_start: Option<Instant> = None;
         loop {
             let mut changed = false;
+            if self.background.is_paused() {
+                lock(&self.shared).attention = Some(Attention::Close);
+                (self.wake)();
+                return;
+            }
             for paths in self.background.requests() {
                 changed = true;
                 let mut shared = lock(&self.shared);

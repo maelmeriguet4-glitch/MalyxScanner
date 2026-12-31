@@ -30,7 +30,7 @@ use windows_sys::Win32::UI::Shell::{FOLDERID_Downloads, SHGetKnownFolderPath};
 use crate::Isolation;
 
 pub use changes::Changes;
-pub use process::{Channel, WorkerProcess};
+pub use process::{Channel, WorkerProcess, forget_container};
 pub use removable::Removable;
 pub use trust::signature;
 

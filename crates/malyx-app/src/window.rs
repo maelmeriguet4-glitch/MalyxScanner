@@ -43,7 +43,11 @@ pub(crate) fn open(page: Page, paths: Vec<PathBuf>) -> anyhow::Result<()> {
     let _lock = match &background {
         None => None,
         Some(background) => match background.lock("window")? {
-            Some(lock) => Some(lock),
+            Some(lock) => {
+                // An installation that failed is over.
+                background.resume()?;
+                Some(lock)
+            }
             None => {
                 background.ask(&paths)?;
                 return Ok(());
@@ -125,11 +129,11 @@ impl ApplicationHandler<Message> for Handler {
         }
     }
 
-    fn user_event(&mut self, _: &ActiveEventLoop, message: Message) {
+    fn user_event(&mut self, events: &ActiveEventLoop, message: Message) {
         match message {
             Message::Draw(when) => {
                 self.draw_at(when);
-                self.ask_attention();
+                self.ask_attention(events);
             }
             #[cfg(windows)]
             Message::ScreenReader(event) => {
@@ -228,7 +232,7 @@ impl Handler {
         }
     }
 
-    fn ask_attention(&self) {
+    fn ask_attention(&self, events: &ActiveEventLoop) {
         let Some(shown) = &self.shown else {
             return;
         };
@@ -243,6 +247,7 @@ impl Handler {
                 shown.window.set_minimized(false);
                 shown.window.focus_window();
             }
+            Some(Attention::Close) => events.exit(),
         }
     }
 
