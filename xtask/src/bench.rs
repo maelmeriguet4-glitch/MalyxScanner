@@ -3,6 +3,7 @@
 //! Every measure runs in a new process, because the peak memory of a process
 //! never goes down.
 
+use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -11,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail, ensure};
 use malyx_core::Gap;
+use malyx_known::Known;
 use malyx_rules::RuleSet;
 use malyx_worker::Engine;
 use serde::{Deserialize, Serialize};
@@ -41,6 +43,10 @@ pub(crate) struct Args {
     #[arg(long, default_value_t = 200)]
     zipped: u64,
 
+    /// Number of known malware in the list.
+    #[arg(long, default_value_t = 1_000_000)]
+    known: u32,
+
     /// Other files to measure.
     #[arg(long, value_delimiter = ',')]
     files: Vec<PathBuf>,
@@ -54,6 +60,7 @@ pub(crate) struct Args {
 #[derive(clap::Args)]
 pub(crate) struct OneArgs {
     package: PathBuf,
+    known: PathBuf,
     file: PathBuf,
 }
 
@@ -93,6 +100,9 @@ pub(crate) fn run(args: &Args) -> anyhow::Result<()> {
         files.push((name.into_owned(), path.clone()));
     }
 
+    let list = folder.path().join("known.bin");
+    fs::write(&list, make_known(args.known)?.as_bytes())?;
+
     println!("| Rules | File (MB) | Load (ms) | Scan (ms) | Private (MB) | Displayed (MB) |");
     println!("|---:|---:|---:|---:|---:|---:|");
     let mut worst = 0;
@@ -100,7 +110,7 @@ pub(crate) fn run(args: &Args) -> anyhow::Result<()> {
         let package = folder.path().join(format!("{count}.pack"));
         fs::write(&package, compile(&imports, &rules, count)?)?;
         for (size, file) in &files {
-            let one = measure(&package, file)?;
+            let one = measure(&package, &list, file)?;
             println!(
                 "| {} | {size} | {} | {} | {} | {} |",
                 one.rules,
@@ -118,10 +128,10 @@ pub(crate) fn run(args: &Args) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn measure(package: &Path, file: &Path) -> anyhow::Result<Measure> {
+fn measure(package: &Path, known: &Path, file: &Path) -> anyhow::Result<Measure> {
     let output = Command::new(std::env::current_exe()?)
         .arg("bench-one")
-        .args([package, file])
+        .args([package, known, file])
         .output()?;
     ensure!(
         output.status.success(),
@@ -137,7 +147,8 @@ pub(crate) fn run_one(args: &OneArgs) -> anyhow::Result<()> {
     let rules = RuleSet::from_package(&fs::read(&args.package)?)?;
     let load_ms = start.elapsed().as_millis();
 
-    let mut engine = Engine::new(&rules, Duration::from_secs(600));
+    let known = Known::from_bytes(fs::read(&args.known)?)?;
+    let mut engine = Engine::new(&rules, &known, Duration::from_secs(600));
     let file = File::open(&args.file)?;
     let size = file.metadata()?.len();
     let start = Instant::now();
@@ -216,6 +227,29 @@ fn compile(imports: &str, rules: &[String], count: usize) -> anyhow::Result<Vec<
         "only {accepted} of {count} rules could be compiled"
     );
     Ok(compiler.build().serialize()?)
+}
+
+/// A list of malware that do not exist, with 1,000 different names.
+fn make_known(count: u32) -> anyhow::Result<Known> {
+    let mut text = String::new();
+    // The generator named "SplitMix64": numbers without any order.
+    let mut state = 0_u64;
+    for index in 0..count {
+        for _ in 0..4 {
+            state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut number = state;
+            number = (number ^ (number >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            number = (number ^ (number >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            write!(text, "{:016x}", number ^ (number >> 31))?;
+        }
+        writeln!(text, " Example{}", index % 1000)?;
+    }
+    let known = Known::from_text(text.as_bytes())?;
+    ensure!(
+        known.len() == count as usize,
+        "two fingerprints are the same"
+    );
+    Ok(known)
 }
 
 /// Fills a file with machine code: copies of this very program.

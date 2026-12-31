@@ -5,9 +5,8 @@
 **Question:** can the YARA-X engine stay under 200 MB with thousands of rules,
 whatever the size of the file?
 
-**Answer: yes.** With 5,000 rules, the worst case is 168 MB on Windows, for an archive that
-fills the memory reserved for it, and 184 MB on Linux, for a script made of one long text
-in base64. Ordinary files need at most 78 MB on Windows and 98 MB on Linux. A 2 GB file needs 67 MB on Linux; that size has not
+**Answer: yes.** With 5,000 rules, the worst case is an archive that fills the memory
+reserved for it: 168 MB on Windows and 178 MB on Linux. Ordinary files need at most 78 MB on Windows and 98 MB on Linux. A 2 GB file needs 67 MB on Linux; that size has not
 been measured on Windows.
 
 The CI job named `measures` repeats this on both systems for every change, up to
@@ -95,13 +94,30 @@ possible when they are decoded.
 
 | Script | Size (MB) | Scan (ms) | Private (MB) | Displayed (MB) |
 |---|---:|---:|---:|---:|
-| JavaScript with one long text in base64 | 29 | 1,566 | 165 | 184 |
-| PowerShell that makes a text 10 times longer, 1,000 times | 0.03 | 286 | 157 | 176 |
+| JavaScript with one long text in base64 | 29 | 1,502 | 123 | 143 |
+| PowerShell that makes a text 10 times longer, 1,000 times | 0.03 | 79 | 62 | 82 |
 | JavaScript with 2 million texts to decode | 67 | 2,051 | 97 | 152 |
 | JavaScript with 7 million texts to decode | 238 | 4,234 | 97 | 153 |
 | PowerShell with 40 compressed texts of 105 MB | 11 | 482 | 100 | 121 |
 | PowerShell in UTF-16 with 1.2 million texts to decode | 62 | 1,574 | 71 | 90 |
 | PowerShell with a loop inside a loop | 0.001 | 4,378 | 56 | 74 |
+
+### Known malware
+
+A list of a million fingerprints takes 14 MB. This place is taken from the 112 MiB
+reserved for the content of archives, so the worst case does not change. With 5,000 rules
+on Linux:
+
+| File | Without a list: displayed (MB) | With a million: displayed (MB) |
+|---|---:|---:|
+| 1 MB | 63 | 72 |
+| 33 MB | 91 | 104 |
+| 200 MB in a ZIP | 177 | 178 |
+| JavaScript with one long text in base64 | 143 | 157 |
+
+Reading the million lines of `--known` adds about 0.5 s when the program starts. Then the
+time of a scan does not change in a way that can be measured: 8,274 files take 12 to 15 s
+with or without the list.
 
 ### Files built to do harm
 

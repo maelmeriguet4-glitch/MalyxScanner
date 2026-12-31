@@ -19,5 +19,5 @@ mod server;
 pub use engine::{Analysis, Engine};
 pub use malyx_sys::Isolation;
 pub use protocol::Attempts;
-pub use scanner::{Scanner, StartError};
+pub use scanner::{Detections, Scanner, StartError};
 pub use server::serve;

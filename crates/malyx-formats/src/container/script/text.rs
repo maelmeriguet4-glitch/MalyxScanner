@@ -171,7 +171,14 @@ pub(super) fn hexadecimal(text: &[u8]) -> Option<Vec<u8>> {
 
 /// One letter for each byte.
 pub(super) fn latin(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| char::from(*byte)).collect()
+    let mut text = String::with_capacity(latin_size(bytes));
+    text.extend(bytes.iter().map(|byte| char::from(*byte)));
+    text
+}
+
+/// Bytes that the result of [`latin`] needs: two for each letter above 127.
+pub(super) fn latin_size(bytes: &[u8]) -> usize {
+    bytes.len() + bytes.iter().filter(|byte| !byte.is_ascii()).count()
 }
 
 /// Letter with this number. The letters from 128 to 159 have no picture and are
@@ -446,6 +453,9 @@ impl Pattern {
         while let Some(letter) = rest.chars().next() {
             match self.length(rest) {
                 Some(length) => {
+                    if result.len() + with.len() > super::shared::LONGEST {
+                        return None;
+                    }
                     result.push_str(with);
                     rest = &rest[length..];
                     if !all {

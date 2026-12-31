@@ -5,11 +5,14 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
+use malyx_known::Known;
 use malyx_rules::RuleSet;
 use malyx_sys::Channel;
 
 use crate::engine::Engine;
-use crate::protocol::{Answer, Attempts, Forbidden, REQUEST_LIMIT, Request, receive, send};
+use crate::protocol::{
+    Answer, Attempts, Forbidden, REQUEST_LIMIT, Request, receive, receive_bytes, send,
+};
 
 /// Archives inside each other are opened by functions that call each other. On
 /// Windows, a program only gets 1 MB for that by default.
@@ -29,15 +32,23 @@ pub fn serve() -> io::Result<()> {
         }
     };
 
-    let Request::Load { rules, limit_ms } = receive(&mut parent, REQUEST_LIMIT)? else {
+    let Request::Load {
+        rules,
+        known_trusted,
+        limit_ms,
+    } = receive(&mut parent, REQUEST_LIMIT)?
+    else {
         return Err(io::Error::other("the rules must come first"));
     };
-    let rules = match RuleSet::load(&rules) {
-        Ok(rules) => rules,
-        Err(error) => {
-            let reason = error.to_string();
-            return send(&mut parent, &Answer::CannotStart { reason });
-        }
+    let known = receive_bytes(&mut parent, REQUEST_LIMIT)?;
+    let loaded = RuleSet::load(&rules).map_err(|error| error.to_string());
+    let loaded = loaded.and_then(|rules| {
+        let known = Known::from_bytes(known).map_err(|error| error.to_string())?;
+        Ok((rules, known.trust(known_trusted)))
+    });
+    let (rules, known) = match loaded {
+        Ok(loaded) => loaded,
+        Err(reason) => return send(&mut parent, &Answer::CannotStart { reason }),
     };
     let ready = Answer::Ready {
         rules: rules.len(),
@@ -50,15 +61,15 @@ pub fn serve() -> io::Result<()> {
         thread::Builder::new()
             .stack_size(STACK)
             .spawn_scoped(scope, || {
-                answer(&mut parent, &rules, Duration::from_millis(limit_ms))
+                let engine = Engine::new(&rules, &known, Duration::from_millis(limit_ms));
+                answer(&mut parent, engine)
             })?
             .join()
             .map_err(|_| io::Error::other("the analysis failed"))?
     })
 }
 
-fn answer(parent: &mut Channel, rules: &RuleSet, limit: Duration) -> io::Result<()> {
-    let mut engine = Engine::new(rules, limit);
+fn answer(parent: &mut Channel, mut engine: Engine<'_>) -> io::Result<()> {
     loop {
         let answer = match receive(&mut *parent, REQUEST_LIMIT) {
             Ok(Request::Scan { size }) => {

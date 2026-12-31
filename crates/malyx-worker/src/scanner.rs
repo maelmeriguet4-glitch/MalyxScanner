@@ -7,11 +7,14 @@ use std::thread;
 use std::time::Duration;
 
 use malyx_core::{Coverage, Evidence, Gap, Report, Signature, Strength};
+use malyx_known::Known;
 use malyx_rules::RuleSource;
 use malyx_sys::{Isolation, WorkerProcess};
 
 use crate::engine::{Analysis, unreadable};
-use crate::protocol::{ANSWER_LIMIT, Answer, Attempts, Forbidden, Request, receive, send};
+use crate::protocol::{
+    ANSWER_LIMIT, Answer, Attempts, Forbidden, Request, receive, send, send_bytes,
+};
 use crate::server::attempt;
 
 /// Time given to the worker to start and to prepare its rules.
@@ -35,6 +38,15 @@ impl std::fmt::Display for StartError {
 
 impl std::error::Error for StartError {}
 
+/// What the files are compared with.
+#[derive(Debug, Clone)]
+pub struct Detections {
+    /// Rules, applied to the content.
+    pub rules: RuleSource,
+    /// Fingerprints of known malware.
+    pub known: Known,
+}
+
 /// Scans files one after another, in a separate process with no rights.
 ///
 /// If a file makes that process fail, only its own result is lost: the next
@@ -42,7 +54,7 @@ impl std::error::Error for StartError {}
 pub struct Scanner {
     program: PathBuf,
     argument: &'static str,
-    rules: RuleSource,
+    detections: Detections,
     limit: Duration,
     worker: Option<Worker>,
     rule_count: usize,
@@ -56,14 +68,15 @@ impl Scanner {
     pub fn start(
         program: PathBuf,
         argument: &'static str,
-        rules: RuleSource,
+        detections: Detections,
         limit: Duration,
     ) -> Result<Self, StartError> {
-        let (worker, rule_count, isolation) = Worker::start(&program, argument, &rules, limit)?;
+        let (worker, rule_count, isolation) =
+            Worker::start(&program, argument, &detections, limit)?;
         Ok(Self {
             program,
             argument,
-            rules,
+            detections,
             limit,
             worker: Some(worker),
             rule_count,
@@ -74,6 +87,11 @@ impl Scanner {
     /// Number of rules that are applied to each file.
     pub fn rule_count(&self) -> usize {
         self.rule_count
+    }
+
+    /// Number of known malware.
+    pub fn known_count(&self) -> usize {
+        self.detections.known.len()
     }
 
     /// How the worker process is restricted.
@@ -199,7 +217,7 @@ impl Scanner {
         let worker = match self.worker.take() {
             Some(worker) => worker,
             None => {
-                Worker::start(&self.program, self.argument, &self.rules, self.limit)
+                Worker::start(&self.program, self.argument, &self.detections, self.limit)
                     .map_err(|error| error.0)?
                     .0
             }
@@ -232,7 +250,7 @@ impl Worker {
     fn start(
         program: &Path,
         argument: &str,
-        rules: &RuleSource,
+        detections: &Detections,
         limit: Duration,
     ) -> Result<(Self, usize, Isolation), StartError> {
         let cannot = |error: io::Error| {
@@ -254,12 +272,16 @@ impl Worker {
         });
 
         let request = Request::Load {
-            rules: rules.clone(),
+            rules: detections.rules.clone(),
+            known_trusted: detections.known.is_trusted(),
             limit_ms: u64::try_from(limit.as_millis()).unwrap_or(u64::MAX),
         };
         let worker = Self { process, answers };
+        let known = detections.known.as_bytes();
         let (worker, answer) = worker
-            .exchange(&request, None, START_LIMIT)
+            .exchange_with(&request, START_LIMIT, |process| {
+                send_bytes(process.writer(), known)
+            })
             .map_err(StartError)?;
         match answer {
             Answer::Ready { rules, isolation } => Ok((worker, rules, isolation)),
@@ -276,10 +298,21 @@ impl Worker {
         file: Option<&File>,
         limit: Duration,
     ) -> Result<(Self, Answer), String> {
+        self.exchange_with(request, limit, |process| {
+            file.map_or(Ok(()), |file| process.send_file(file))
+        })
+    }
+
+    /// `more` sends what follows the request.
+    fn exchange_with(
+        self,
+        request: &Request,
+        limit: Duration,
+        more: impl FnOnce(&WorkerProcess) -> io::Result<()>,
+    ) -> Result<(Self, Answer), String> {
         // A worker that has just stopped may already have said why, so a
         // failure to write is not the end: reading decides.
-        let sent = send(self.process.writer(), request)
-            .and_then(|()| file.map_or(Ok(()), |file| self.process.send_file(file)));
+        let sent = send(self.process.writer(), request).and_then(|()| more(&self.process));
         match self.answers.recv_timeout(limit) {
             Ok(Ok(answer)) => Ok((self, answer)),
             Err(RecvTimeoutError::Timeout) => {

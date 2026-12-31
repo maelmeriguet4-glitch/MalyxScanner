@@ -14,6 +14,7 @@ publish = false
 [workspace.dependencies]
 malyx-core = { path = "crates/malyx-core" }
 malyx-formats = { path = "crates/malyx-formats" }
+malyx-known = { path = "crates/malyx-known" }
 malyx-rules = { path = "crates/malyx-rules" }
 malyx-sys = { path = "crates/malyx-sys" }
 malyx-worker = { path = "crates/malyx-worker" }

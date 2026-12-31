@@ -7,6 +7,7 @@ use malyx_core::{Evidence, FileType, Gap, Strength};
 use malyx_formats::{
     Budget, Container, Visitor, is_document, program_in_document, suspicious_name,
 };
+use malyx_known::Known;
 use malyx_rules::{Matcher, RuleSet};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -19,6 +20,10 @@ const DEPTH: usize = 8;
 /// Hints listed for one file, and proofs, and gaps. A container can hold
 /// thousands of them.
 const LISTED: usize = 30;
+
+/// Smaller contents are never looked for among known malware. They are found in
+/// ordinary software too, and some lists hold their fingerprints by mistake.
+const KNOWN: usize = 32;
 
 /// Letters kept from a name found in a container, folders included.
 const NAME: usize = 500;
@@ -46,15 +51,17 @@ pub struct Analysis {
 /// Analyses the content of files, one after another, with the same rules.
 pub struct Engine<'r> {
     matcher: Matcher<'r>,
+    known: &'r Known,
     limit: Duration,
 }
 
 impl<'r> Engine<'r> {
     /// Prepares the engine. `limit` is the time allowed for the rules and for
     /// opening containers, per file.
-    pub fn new(rules: &'r RuleSet, limit: Duration) -> Self {
+    pub fn new(rules: &'r RuleSet, known: &'r Known, limit: Duration) -> Self {
         Self {
             matcher: Matcher::new(rules, limit),
+            known,
             limit,
         }
     }
@@ -69,12 +76,15 @@ impl<'r> Engine<'r> {
     fn look_at(&mut self, bytes: &[u8], memory: usize) -> Result<Analysis, Gap> {
         let bytes_read = bytes.len() as u64;
         let file_type = malyx_formats::detect(Cursor::new(bytes)).map_err(unreadable)?;
-        let sha256 = hex(&Sha256::digest(bytes));
+        let sha256 = Sha256::digest(bytes);
 
         let budget = Budget::new(self.limit);
-        let _held = budget.hold(memory);
+        // A long list takes the place of contents, so that the total stays the
+        // same.
+        let _held = budget.hold(memory + self.known.as_bytes().len());
         let mut walk = Walk {
             matcher: &mut self.matcher,
+            known: self.known,
             budget: &budget,
             path: vec![],
             documents: 0,
@@ -84,6 +94,7 @@ impl<'r> Engine<'r> {
             gaps: vec![],
             other_gaps: 0,
         };
+        walk.look_for(bytes, &sha256.into());
         let scanned = walk.scan(bytes, &file_type, Container::all(bytes));
         if let Some(reason) = budget.exhausted() {
             walk.path.clear();
@@ -102,7 +113,7 @@ impl<'r> Engine<'r> {
             bytes_read,
             bytes_scanned: if scanned { bytes_read } else { 0 },
             files_inside: walk.files,
-            sha256,
+            sha256: hex(&sha256),
             file_type,
             evidence,
             gaps,
@@ -113,6 +124,7 @@ impl<'r> Engine<'r> {
 /// The scan of one file and of everything inside.
 struct Walk<'a, 'r> {
     matcher: &'a mut Matcher<'r>,
+    known: &'a Known,
     budget: &'a Budget,
     /// Names of the containers that are open, then of the current file.
     path: Vec<String>,
@@ -156,6 +168,30 @@ impl Walk<'_, '_> {
         scanned
     }
 
+    /// Tells if `bytes`, which have this SHA-256, are a known malware.
+    fn look_for(&mut self, bytes: &[u8], sha256: &[u8; 32]) {
+        if bytes.len() < KNOWN {
+            return;
+        }
+        let Some(name) = self.known.find(sha256) else {
+            return;
+        };
+        let name = match name {
+            "" => String::new(),
+            name => format!(": {name}"),
+        };
+        let (strength, summary) = match self.known.is_trusted() {
+            true => (Strength::Proof, format!("Known malware{name}.")),
+            false => (Strength::Hint, format!("In the list that you gave{name}.")),
+        };
+        self.add_evidence([Evidence {
+            id: "malyx/known-malware".into(),
+            strength,
+            summary,
+            inside: None,
+        }]);
+    }
+
     fn add_evidence(&mut self, found: impl IntoIterator<Item = Evidence>) {
         for mut evidence in found {
             let list = match evidence.strength {
@@ -191,6 +227,9 @@ impl Visitor for Walk<'_, '_> {
     fn file(&mut self, name: &str, bytes: &[u8]) {
         self.files += 1;
         self.path.push(name.to_owned());
+        if !self.known.is_empty() {
+            self.look_for(bytes, &Sha256::digest(bytes).into());
+        }
         match malyx_formats::detect(Cursor::new(bytes)) {
             Ok(file_type) => {
                 self.add_evidence(suspicious_name(Path::new(name), Some(&file_type)));
@@ -301,11 +340,15 @@ mod tests {
     const RAR: &[u8] = b"Rar!\x1A\x07\x01\0";
 
     fn analyse(bytes: &[u8]) -> Analysis {
+        analyse_with(bytes, &Known::default())
+    }
+
+    fn analyse_with(bytes: &[u8], known: &Known) -> Analysis {
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(bytes).unwrap();
         file.rewind().unwrap();
         let rules = RuleSet::load(&RuleSource::Builtin).unwrap();
-        Engine::new(&rules, LIMIT)
+        Engine::new(&rules, known, LIMIT)
             .analyse(&file, bytes.len() as u64)
             .unwrap()
     }
@@ -318,6 +361,38 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert_eq!((analysis.evidence, analysis.gaps), (vec![], vec![]));
+    }
+
+    #[test]
+    fn known_malware_is_found_even_in_an_archive() {
+        let harmful = b"This plays the part of a malware that everybody knows.";
+        let list = format!("{} Example\n", hex(&Sha256::digest(harmful)));
+        let known = Known::from_text(list.as_bytes()).unwrap();
+        let archive = zip(&[("a/b.txt", harmful), ("c.txt", b"harmless")]);
+        for (trusted, strength, summary) in [
+            (true, Strength::Proof, "Known malware: Example."),
+            (false, Strength::Hint, "In the list that you gave: Example."),
+        ] {
+            let known = known.clone().trust(trusted);
+            for (bytes, inside) in [(&harmful[..], None), (&archive, Some("a/b.txt"))] {
+                let found = analyse_with(bytes, &known).evidence;
+                assert_eq!(found.len(), 1);
+                assert_eq!(found[0].id, "malyx/known-malware");
+                assert_eq!(found[0].strength, strength);
+                assert_eq!(found[0].summary, summary);
+                assert_eq!(found[0].inside.as_deref(), inside);
+            }
+        }
+        assert_eq!(analyse_with(b"harmless", &known).evidence, []);
+    }
+
+    #[test]
+    fn tiny_files_are_never_known_malware() {
+        let list = ["", "MZ", "0"].map(|text| hex(&Sha256::digest(text)));
+        let known = Known::from_text(list.join("\n").as_bytes()).unwrap();
+        for text in ["", "MZ", "0"] {
+            assert_eq!(analyse_with(text.as_bytes(), &known).evidence, []);
+        }
     }
 
     #[test]
@@ -462,7 +537,7 @@ mod tests {
         // Opens normally, then fails at the first read.
         let file = File::open("/proc/self/mem").unwrap();
         let rules = RuleSet::load(&RuleSource::Builtin).unwrap();
-        let result = Engine::new(&rules, LIMIT).analyse(&file, 0);
+        let result = Engine::new(&rules, &Known::default(), LIMIT).analyse(&file, 0);
         assert!(matches!(result, Err(Gap::Unreadable { .. })));
     }
 
@@ -480,7 +555,7 @@ mod tests {
         fs::write(&path, &bytes).unwrap();
 
         let rules = RuleSet::load(&RuleSource::from_folder(folder.path()).unwrap()).unwrap();
-        let analysis = Engine::new(&rules, LIMIT)
+        let analysis = Engine::new(&rules, &Known::default(), LIMIT)
             .analyse(&File::open(&path).unwrap(), bytes.len() as u64)
             .unwrap();
         assert_eq!(analysis.evidence[0].id, "end_marker");

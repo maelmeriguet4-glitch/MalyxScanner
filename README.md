@@ -79,6 +79,7 @@ since.
 | Option | Effect |
 |---|---|
 | `--rules FOLDER` | Use your own YARA rules. Their matches are hints, never proofs |
+| `--known FILE` | Report the files whose SHA-256 is in this text, one per line. A name can follow each of them |
 | `--json` | One JSON object per line |
 | `--sarif` | One SARIF document, for GitHub and code editors |
 | `--all` | Also list the files of folders in which nothing was found |
@@ -88,7 +89,7 @@ since.
 |---:|---|
 | 0 | No threat found |
 | 1 | Malicious |
-| 2 | Wrong command, rules that cannot be loaded, or isolation that does not work |
+| 2 | Wrong command, rules or list that cannot be loaded, or isolation that does not work |
 | 3 | Needs review |
 | 4 | Incomplete analysis |
 
@@ -98,7 +99,7 @@ since.
 |---|---|---|
 | 0 | New foundation, honest verdicts, memory measured | Done |
 | 1 | 4.0 alpha: first rules, isolated scan process, Windows signatures | Done |
-| 2 | 4.0 beta: archives, Office, PDF and scripts (done), known malware fingerprints, signed updates | In progress |
+| 2 | 4.0 beta: archives, Office, PDF, scripts and known malware fingerprints (done), signed updates | In progress |
 | 3 | 4.0: application, watched folders, quarantine | |
 | 4 | 5.0: blocking before execution, without a kernel driver | |
 | 5 | 6.0: full antivirus, if the project gathers enough maintainers | |

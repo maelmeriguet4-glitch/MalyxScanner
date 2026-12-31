@@ -73,6 +73,7 @@ depuis.
 | Option | Effet |
 |---|---|
 | `--rules DOSSIER` | Utiliser vos règles YARA. Elles donnent des indices, jamais des preuves |
+| `--known FICHIER` | Signaler les fichiers dont l'empreinte SHA-256 est dans ce texte, une par ligne. Un nom peut suivre chacune |
 | `--json` | Un objet JSON par ligne |
 | `--sarif` | Un document SARIF, pour GitHub et les éditeurs de code |
 | `--all` | Lister aussi les fichiers de dossiers où rien n'a été trouvé |
@@ -82,7 +83,7 @@ depuis.
 |---:|---|
 | 0 | Aucune menace trouvée |
 | 1 | Malveillant |
-| 2 | Commande incorrecte, règles impossibles à charger, ou isolation qui ne marche pas |
+| 2 | Commande incorrecte, règles ou liste impossibles à charger, ou isolation qui ne marche pas |
 | 3 | À vérifier |
 | 4 | Analyse incomplète |
 
@@ -92,7 +93,7 @@ depuis.
 |---|---|---|
 | 0 | Nouvelle base, verdicts honnêtes, mémoire mesurée | Fait |
 | 1 | 4.0 alpha : premières règles, analyse isolée, signatures Windows | Fait |
-| 2 | 4.0 bêta : archives, Office, PDF et scripts (fait), empreintes de malwares, mises à jour signées | En cours |
+| 2 | 4.0 bêta : archives, Office, PDF, scripts et empreintes de malwares (fait), mises à jour signées | En cours |
 | 3 | 4.0 : application, dossiers surveillés, quarantaine | |
 | 4 | 5.0 : blocage avant exécution, sans pilote noyau | |
 | 5 | 6.0 : antivirus complet, si le projet réunit assez de mainteneurs | |

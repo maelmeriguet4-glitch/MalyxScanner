@@ -25,6 +25,7 @@ so no other code can forget it.
 |---|---|
 | `malyx-core` | Verdict, evidence, coverage, report. Reads no file. |
 | `malyx-formats` | Real type of a file, from its bytes. Opens archives and documents. |
+| `malyx-known` | List of known malware, by the SHA-256 of their content. |
 | `malyx-rules` | Loads rules and runs YARA-X. Later: signed updates. |
 | `malyx-sys` | Everything asked directly to the system: isolation, file mapping, signatures. The only place where `unsafe` is allowed. |
 | `malyx-worker` | Both sides of a scan: the program that opens files, and the isolated process that looks inside. |
@@ -69,7 +70,8 @@ the user. Windows keeps it, with an empty folder, after the scan.
 3. Up to 32 MiB, the content is copied into memory. Above, it is mapped, and the
    parts already read are given back 50 times per second
    ([measures](benchmarks.md)).
-4. The rules are applied to the whole content, with a time limit.
+4. The SHA-256 is searched in the list of known malware. Then the rules are applied to the
+   whole content, with a time limit.
 5. If it is an archive or a document, or if an archive was added at its end, each file
    inside goes through the same steps, as explained below.
 6. The main program looks at the name, and asks Windows about the signature.
@@ -144,12 +146,30 @@ scripts found in documents.
 
 The limits are those of archives. Besides, a script can only read 64 MB of itself again.
 
+## Known malware
+
+The SHA-256 of a file is its fingerprint: two different files never have the same one. If a
+file has the fingerprint of a known malware, it is that malware, so this is a proof.
+
+- The fingerprint is checked for the scanned file, and for each file found inside.
+- A list holds up to 4 million fingerprints, sorted, of 14 bytes each: the first 12 bytes
+  of the SHA-256 and the number of a name. It is searched as it is, without a second copy.
+- A file of less than 32 bytes is never known malware. Lists sometimes hold the
+  fingerprint of an empty file by mistake.
+- One changed byte gives another fingerprint. This recognises copies of a malware, not its
+  variants, which are the work of the rules.
+- A line that is not a fingerprint stops the program before the first scan.
+
+This version comes without a list. `--known FILE` reads yours: a text with one SHA-256 per
+line, that a name can follow.
+
 ## Where trust comes from
 
 - **Built-in rules** are part of the program and say whether they are a proof or a
   hint. A proof needs several texts that exist nowhere else. Each rule has two
   tests, and CI looks for false alarms in the files of Windows and Linux.
-- **Rules given with `--rules`** are only hints, whatever they claim.
+- **Rules given with `--rules`** are only hints, whatever they claim. So are the
+  fingerprints given with `--known`: Malyx does not know who made the list.
 - **A valid signature** is displayed but never cancels evidence: signed malware
   exists. A program modified after being signed is a hint.
 - An invalid rule stops the program before the first scan. Skipping it would
@@ -159,8 +179,8 @@ The limits are those of archives. Besides, a script can only read 64 MB of itsel
 
 ## Known limits of this preview
 
-- **Very few rules.** Most malware is not recognised. Known fingerprints and rule
-  updates come with milestone 2.
+- **Very few rules, and no list of known malware.** Most malware is not recognised. Both
+  will come with updates.
 - A file that takes control of the worker cannot reach the computer, but it can
   lie about itself and about the files scanned after it by the same worker.
 - Signatures are read by Windows itself, outside the isolated process. Malyx stays

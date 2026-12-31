@@ -24,7 +24,7 @@ const INFLATED: u64 = 16 * 1024 * 1024;
 const GZIP: &[u8] = b"\x1F\x8B\x08";
 
 /// Longest value of an expression.
-const LONGEST: usize = 48 * 1024 * 1024;
+pub(super) const LONGEST: usize = 48 * 1024 * 1024;
 
 /// Contents that are no text, for one script.
 const KEPT: usize = 100;
@@ -249,7 +249,7 @@ impl<'b> Shared<'b> {
             if is_cut {
                 self.over.set(true);
             }
-            self.keep(&inflated);
+            self.keep(inflated);
         } else {
             self.keep(bytes);
         }
@@ -257,13 +257,14 @@ impl<'b> Shared<'b> {
     }
 
     /// Keeps contents that are not a text, to look at them as files.
-    pub(super) fn keep(&self, bytes: &[u8]) {
+    pub(super) fn keep(&self, content: impl AsRef<[u8]> + Into<Vec<u8>>) {
+        let bytes = content.as_ref();
         let mut kept = self.kept.borrow_mut();
         let is_new = !kept.iter().any(|known| known == bytes);
         let is_file = bytes.starts_with(GZIP) || to_text(bytes).is_none();
         if bytes.len() >= 16 && is_new && is_file {
             if kept.len() < KEPT && self.grow(bytes.len()) {
-                kept.push(bytes.to_vec());
+                kept.push(content.into());
             } else {
                 self.over.set(true);
             }

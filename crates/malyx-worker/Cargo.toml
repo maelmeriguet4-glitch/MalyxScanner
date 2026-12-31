@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 malyx-core.workspace = true
 malyx-formats.workspace = true
+malyx-known.workspace = true
 malyx-rules.workspace = true
 malyx-sys.workspace = true
 serde.workspace = true
