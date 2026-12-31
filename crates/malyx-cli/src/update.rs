@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::{ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
@@ -89,10 +89,11 @@ pub(crate) fn run(args: &Args) -> anyhow::Result<()> {
 
 /// The update installed on this computer. Its signature is checked each time.
 pub(crate) fn installed() -> anyhow::Result<Option<Update>> {
-    let path = path()?;
+    // Some automatic tasks run without any folder of their own.
+    let Ok(path) = path() else { return Ok(None) };
     let open = || {
         let file = match File::open(&path) {
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) if is_missing(&error) => return Ok(None),
             file => file?,
         };
         Ok(Some(Update::open(read(file)?)?))
@@ -105,6 +106,11 @@ pub(crate) fn installed() -> anyhow::Result<Option<Update>> {
             path.display()
         ))
     })
+}
+
+/// The file does not exist, nor maybe its folder.
+fn is_missing(error: &io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }
 
 /// Advice to give when the last update is old.

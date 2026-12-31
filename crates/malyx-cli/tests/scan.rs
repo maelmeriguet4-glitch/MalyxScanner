@@ -47,6 +47,21 @@ fn a_file_without_threat_exits_with_0() {
     assert!(text(&output).starts_with("NO THREAT FOUND note.txt"));
 }
 
+/// Some automatic tasks of Linux run like this.
+#[cfg(unix)]
+#[test]
+fn a_user_without_a_folder_can_scan() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(folder.path().join("note.txt"), "hello").unwrap();
+    for home in [None, Some("/dev/null"), Some("/missing")] {
+        let mut scan = Command::new(env!("CARGO_BIN_EXE_malyx"));
+        scan.current_dir(folder.path()).args(["scan", "note.txt"]);
+        scan.env_remove("XDG_DATA_HOME").env_remove("HOME");
+        scan.envs(home.map(|home| ("HOME", home)));
+        assert_eq!(scan.output().unwrap().status.code(), Some(0), "{home:?}");
+    }
+}
+
 #[test]
 fn malware_inside_an_archive_is_found() {
     let folder = tempfile::tempdir().unwrap();
