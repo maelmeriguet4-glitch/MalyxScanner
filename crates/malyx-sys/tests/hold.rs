@@ -25,11 +25,13 @@ fn starts(program: &Path) -> Option<bool> {
     }
 }
 
-/// As Windows shows them, without the first line that holds the path.
-fn permissions(place: &Path) -> String {
+/// As Windows shows them, without the path and the spaces that depend on it.
+fn permissions(place: &Path) -> Vec<String> {
     let output = Command::new("icacls").arg(place).output().unwrap();
-    let text = String::from_utf8_lossy(&output.stdout).into_owned();
-    text.replace(place.to_str().unwrap(), "")
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    let text = text.replace(place.to_str().unwrap(), "");
+    text.lines().map(|line| line.trim().to_owned()).collect()
 }
 
 #[test]
