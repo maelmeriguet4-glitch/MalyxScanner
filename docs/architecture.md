@@ -28,12 +28,13 @@ so no other code can forget it.
 | `malyx-known` | List of known malware, by the SHA-256 of their content. |
 | `malyx-rules` | Loads rules and runs YARA-X. |
 | `malyx-update` | Checks who signed an update, then reads it. |
-| `malyx-sys` | Everything asked directly to the system: isolation, file mapping, signatures. The only place where `unsafe` is allowed. |
+| `malyx-sys` | Everything asked directly to the system: isolation, file mapping, signatures, safe removal, changes in folders. The only place where `unsafe` is allowed. |
 | `malyx-worker` | Both sides of a scan: the program that opens files, and the isolated process that looks inside. |
+| `malyx-service` | What the command and the future application share: watched folders, quarantine, history. |
 | `malyx-cli` | The `malyx` command. |
 | `xtask` | Development tasks, such as the memory benchmark. |
 
-Later: `malyx-service` (watched folders, quarantine) and `malyx-gui`.
+Later: `malyx-gui`.
 
 ## Two processes
 
@@ -163,6 +164,59 @@ file has the fingerprint of a known malware, it is that malware, so this is a pr
 
 The program comes without a list: `malyx update` brings it. `--known FILE` adds yours: a
 text with one SHA-256 per line, that a name can follow.
+
+## Watched folders
+
+- The system tells what changes in a folder and in all those that it holds (inotify on
+  Linux, `ReadDirectoryChangesW` on Windows). Nothing is done while nothing happens.
+- This can miss something: too many changes at once, network folders, limits of Linux. So
+  each folder is also compared with what was already seen, every minute, or less often if
+  the folder is so big that this takes more than one hundredth of the time.
+- A file is scanned when it has not changed for half a second and no program can still write
+  in it. A file that never stops changing is scanned anyway, every 10 minutes.
+- No name is left out, not even those of unfinished downloads.
+- What was there before the first watch of a folder is not scanned. After that, Malyx
+  remembers 8 bytes per file, computed from its path, its size and its dates. What arrives
+  while Malyx is stopped is scanned at the next start.
+- A folder that is missing is told, then watched as soon as it is there. Everything on a USB
+  stick that was never seen is new.
+- What is found is written in a history before anyone is told.
+
+This tells about a dangerous file, but does not prevent anyone from opening it before the end
+of the scan. That is the goal of milestone 4.
+
+## Quarantine
+
+A file goes to quarantine in five steps, and stays in its place if one of them fails:
+
+1. It is opened once, and everything below uses that same file. Links, folders and pipes
+   are refused.
+2. It is copied in the folder of Malyx, each byte combined with a key. No program can run
+   or open this form, and the key is next to it: this protects from accidents, it is not a
+   secret.
+3. The copy is written to the disk for good, then read again and compared.
+4. After a scan, its SHA-256 must be the one that was scanned.
+5. The file is removed, and Malyx checks that its name is free.
+
+- **Windows** removes the very file that was opened, and nobody can modify it in the
+  meantime. It refuses for a program that is running: Malyx then says that the file is
+  still there.
+- **Linux** removes a name, not an open file. Malyx checks just before that the name still
+  leads to the same file, in the same folder.
+- If the same file has other names on the disk, Malyx says so. It does not look for them.
+- With `--quarantine`, only malicious files are taken. If the malware is inside an archive,
+  the whole archive is. Files of the system are left in place, because the computer could
+  stop working: Windows folder, `/usr`, `/etc`, `/boot`...
+- Restoring never replaces a file. The date and the rights come back, except the right to
+  act as the owner (setuid), and so does the mark that makes Windows ask for a confirmation
+  before it opens a file from Internet.
+- A damaged copy is listed as such, and never restored.
+- A file that was given back is not taken again by `--quarantine`: otherwise, a false alarm
+  could never be corrected. It is still called malicious. `malyx quarantine add` cancels this
+  choice.
+
+The quarantine is in `%LOCALAPPDATA%\malyx\quarantine`, or
+`~/.local/share/malyx/quarantine` on Linux. Only the user can open this folder.
 
 ## Where trust comes from
 

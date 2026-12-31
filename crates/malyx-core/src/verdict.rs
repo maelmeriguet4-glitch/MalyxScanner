@@ -6,7 +6,7 @@ use crate::Coverage;
 ///
 /// There is deliberately no "clean" or "safe" value: a scanner can only say
 /// that it found nothing in what it was able to read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
     /// At least one piece of evidence is a proof.

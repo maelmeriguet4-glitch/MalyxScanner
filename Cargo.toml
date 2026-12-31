@@ -16,6 +16,7 @@ malyx-core = { path = "crates/malyx-core" }
 malyx-formats = { path = "crates/malyx-formats" }
 malyx-known = { path = "crates/malyx-known" }
 malyx-rules = { path = "crates/malyx-rules" }
+malyx-service = { path = "crates/malyx-service" }
 malyx-sys = { path = "crates/malyx-sys" }
 malyx-update = { path = "crates/malyx-update" }
 malyx-worker = { path = "crates/malyx-worker" }

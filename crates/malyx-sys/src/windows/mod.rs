@@ -1,31 +1,72 @@
 //! Windows side. Functions of the system are called directly, so nearly
 //! everything here is `unsafe`; keep each block short and explained.
 
+mod changes;
 mod process;
+mod removable;
 mod trust;
 
-use std::fs::File;
+use std::ffi::OsString;
+use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::windows::ffi::OsStrExt;
-use std::path::Path;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::ptr;
 
-use windows_sys::Win32::Foundation::HANDLE;
+use windows_sys::Win32::Foundation::{ERROR_SHARING_VIOLATION, HANDLE};
 use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenIsAppContainer};
+use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
+use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Diagnostics::Debug::{
     SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode,
 };
 use windows_sys::Win32::System::Memory::VirtualUnlock;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows_sys::Win32::UI::Shell::{FOLDERID_Downloads, SHGetKnownFolderPath};
 
 use crate::Isolation;
 
+pub use changes::Changes;
 pub use process::{Channel, WorkerProcess};
+pub use removable::Removable;
 pub use trust::signature;
 
 /// Opens a file to read it.
 pub fn open(path: &Path) -> io::Result<File> {
     File::open(path)
+}
+
+/// Another program has this file open and can still write in it, or refuses that
+/// anyone reads it.
+pub fn is_being_written(path: &Path) -> bool {
+    let file = OpenOptions::new()
+        .read(true)
+        // Windows refuses if someone does more than that.
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
+        .open(path);
+    let refusal = Some(ERROR_SHARING_VIOLATION.cast_signed());
+    file.is_err_and(|error| error.raw_os_error() == refusal)
+}
+
+/// The folder where browsers put files. The user can move it.
+#[allow(unsafe_code)]
+pub fn downloads() -> Option<PathBuf> {
+    let mut path = ptr::null_mut();
+    // SAFETY: `path` is a valid place to write a pointer.
+    let result =
+        unsafe { SHGetKnownFolderPath(&FOLDERID_Downloads, 0, ptr::null_mut(), &mut path) };
+    let found = (result == 0 && !path.is_null()).then(|| {
+        // SAFETY: Windows wrote a text there, which ends with a zero.
+        let text = unsafe {
+            let length = (0..).take_while(|i| *path.add(*i) != 0).count();
+            std::slice::from_raw_parts(path, length)
+        };
+        PathBuf::from(OsString::from_wide(text))
+    });
+    // SAFETY: given by the call above, and not used after this.
+    unsafe { CoTaskMemFree(path.cast()) };
+    found
 }
 
 /// Checks that this process really is restricted.

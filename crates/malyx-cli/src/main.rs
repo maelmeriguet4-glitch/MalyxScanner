@@ -3,8 +3,10 @@
 #![forbid(unsafe_code)]
 
 mod output;
+mod quarantine;
 mod sarif;
 mod update;
+mod watch;
 
 use std::fs::File;
 use std::io::{self, BufReader, Write};
@@ -17,6 +19,7 @@ use clap::{Parser, Subcommand};
 use malyx_core::{Coverage, Gap, Report, Verdict};
 use malyx_known::Known;
 use malyx_rules::RuleSource;
+use malyx_service::Quarantine;
 use malyx_update::Update;
 use malyx_worker::{Detections, Scanner};
 use walkdir::WalkDir;
@@ -52,6 +55,15 @@ enum Command {
     /// 3 needs review, 4 incomplete analysis. The most serious one wins.
     #[command(verbatim_doc_comment)]
     Scan(ScanArgs),
+    /// Scan the files that arrive in folders, until you stop it with Ctrl+C.
+    ///
+    /// Nothing is blocked: a file can be opened before the end of its scan.
+    Watch(watch::Args),
+    /// List what was found by the watch.
+    History,
+    /// Put files where they can do nothing, or give them back.
+    #[command(subcommand)]
+    Quarantine(quarantine::Command),
     /// Install the last rules and known malware of the Malyx project.
     ///
     /// This is the only command that uses the network, to download one file from
@@ -90,6 +102,11 @@ struct ScanArgs {
     #[arg(long, conflicts_with_all = ["json", "all"])]
     sarif: bool,
 
+    /// Put the malicious files in quarantine. Those that only need a review stay
+    /// in place, and so do the files of the system.
+    #[arg(long, conflicts_with = "sarif")]
+    quarantine: bool,
+
     /// Also list the files of folders in which nothing was found.
     #[arg(long)]
     all: bool,
@@ -103,6 +120,9 @@ struct ScanArgs {
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Scan(args) => scan(&args).map(|summary| exit_code(&summary)),
+        Command::Watch(args) => watch::run(&args).map(|()| NOTHING_FOUND),
+        Command::History => watch::history().map(|()| NOTHING_FOUND),
+        Command::Quarantine(command) => quarantine::run(&command),
         Command::Update(args) => update::run(&args).map(|()| NOTHING_FOUND),
         Command::SelfTest => self_test(),
         Command::Worker => malyx_worker::serve()
@@ -140,7 +160,8 @@ fn self_test() -> anyhow::Result<u8> {
     })
 }
 
-fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
+/// Rules and known malware of this computer, and the date of the last update.
+fn detections() -> anyhow::Result<(Detections, Option<u64>)> {
     let update = update::installed()?;
     let last_update = update.as_ref().map(Update::created);
     let mut detections = Detections {
@@ -153,6 +174,11 @@ fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
         detections.rules = rules;
         detections.known.push(known);
     }
+    Ok((detections, last_update))
+}
+
+fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
+    let (mut detections, last_update) = detections()?;
     if let Some(folder) = &args.rules {
         detections.rules =
             RuleSource::from_folder(folder).context("the detection rules could not be loaded")?;
@@ -172,6 +198,8 @@ fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
         Format::Text
     };
     let mut output = Output::new(io::stdout().lock(), format);
+    // Known before the scan: a problem found at the end would be too late.
+    let quarantine = args.quarantine.then(Quarantine::of_user).transpose()?;
     let mut summary = Summary::new(
         scanner.rule_count(),
         scanner.known_count(),
@@ -194,6 +222,12 @@ fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
             summary.add(report.verdict());
             if args.json || args.all || given || report.verdict() != Verdict::NoThreatFound {
                 output.report(&report)?;
+            }
+            if let Some(quarantine) = &quarantine
+                && report.verdict() == Verdict::Malicious
+            {
+                let result = quarantine.add_malicious(&report);
+                output.quarantined(report.path(), &result.map_err(|error| error.to_string()))?;
             }
         }
     }

@@ -95,6 +95,7 @@ since.
 | `--known FILE` | Report the files whose SHA-256 is in this text, one per line. A name can follow each of them |
 | `--json` | One JSON object per line |
 | `--sarif` | One SARIF document, for GitHub and code editors |
+| `--quarantine` | Put the malicious files in quarantine |
 | `--all` | Also list the files of folders in which nothing was found |
 | `--timeout SECONDS` | Time allowed per file for the rules (120 by default) |
 
@@ -102,9 +103,34 @@ since.
 |---:|---|
 | 0 | No threat found |
 | 1 | Malicious |
-| 2 | Wrong command, rules, list or update that cannot be loaded, or isolation that does not work |
+| 2 | Wrong command, rules, list or update that cannot be loaded, isolation that does not work, or action that failed |
 | 3 | Needs review |
 | 4 | Incomplete analysis |
+
+### Watch your downloads
+
+Scan each file that arrives, until you stop it with Ctrl+C:
+
+```bash
+cargo run --release --bin malyx -- watch --quarantine
+```
+
+Give folders to watch others than your downloads. `malyx history` lists what was found. It
+uses 60 MB of memory, and no processor time while nothing arrives. Nothing is blocked yet: a
+file can be opened before the end of its scan.
+
+### Quarantine
+
+The quarantine keeps a dangerous file where it can do nothing, and can give it back. Add
+`--quarantine` to a scan to put there what is malicious. What only needs a review is never
+moved without you, and neither are the files of the system.
+
+| After `malyx quarantine` | Effect |
+|---|---|
+| `add FILE` | Put a file in quarantine yourself |
+| `list` | See what is in quarantine |
+| `restore ID` | Give a file back. It never replaces another one: `--to FOLDER` chooses another place |
+| `delete ID` | Destroy a file for good |
 
 ## Roadmap
 
