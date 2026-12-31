@@ -35,6 +35,11 @@ cargo xtask check-corpus FOLDER
 A proof that can match legitimate software will not be accepted, however useful it
 seems.
 
+## Open a new format
+
+Add samples to the tests of `malyx-formats`, then let the [fuzzer](fuzz/README.md) look for
+contents that break it.
+
 ## Rules that never change
 
 - **No real malware in this repository**, even zipped or encrypted. Tests use

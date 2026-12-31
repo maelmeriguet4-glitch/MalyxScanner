@@ -1,0 +1,60 @@
+name: Damaged files
+
+on:
+  push:
+  pull_request:
+  # Longer, once a week.
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The fuzzer needs a version of Rust in development. Always the same one, so
+  # that a new version cannot break this check.
+  NIGHTLY: nightly-2026-12-31
+  SECONDS_FOR_EACH: ${{ github.event_name == 'schedule' && 1200 || 90 }}
+
+jobs:
+  # Fails if a content made by a machine stops the program, or needs too much
+  # time or memory. See fuzz/README.md.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$NIGHTLY" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            fuzz
+      - run: cargo fmt --check --manifest-path fuzz/Cargo.toml
+      - run: cargo install cargo-fuzz --version 0.13.2 --locked
+      - run: cargo "+$NIGHTLY" fuzz build
+      - name: Collect the contents of the tests
+        run: |
+          mkdir -p fuzz/corpus/files
+          MALYX_SEEDS="$PWD/fuzz/corpus/files" cargo test --locked -p malyx-formats
+          cp -r fuzz/corpus/files fuzz/corpus/scripts
+      - name: Files
+        run: ./fuzz/run.sh files
+      - name: Scripts
+        run: ./fuzz/run.sh scripts
+      - name: Lists of known malware
+        run: ./fuzz/run.sh lists
+      - name: Show what failed
+        if: failure()
+        run: |
+          for file in fuzz/artifacts/*/*; do
+            echo "$file"
+            base64 "$file" | head -c 100000
+          done
