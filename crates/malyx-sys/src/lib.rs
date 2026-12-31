@@ -8,7 +8,8 @@
 //! - [`restrict`] takes away the rights of the current process;
 //! - [`MappedFile`] reads a big file without keeping it in memory;
 //! - [`signature`] asks Windows who signed a program;
-//! - [`Removable`] removes a file, and never another one.
+//! - [`Removable`] removes a file, and never another one;
+//! - [`Changes`] tells what happens in a folder.
 
 #[cfg(not(any(target_os = "linux", windows)))]
 compile_error!("Malyx only supports Windows and Linux: elsewhere, scans would not be isolated.");
@@ -25,13 +26,28 @@ mod mapped;
 use serde::{Deserialize, Serialize};
 
 pub use mapped::MappedFile;
-pub use platform::{Channel, Removable, WorkerProcess, open, restrict, signature};
+pub use platform::{
+    Changes, Channel, Removable, WorkerProcess, downloads, is_being_written, open, restrict,
+    signature,
+};
 
 /// Memory the worker process may use. Beyond, it is stopped.
 ///
 /// The usual need is far lower (docs/benchmarks.md). This only prevents a
 /// hostile file from filling the memory of the computer.
 pub const WORKER_MEMORY_LIMIT: usize = 512 * 1024 * 1024;
+
+/// What [`Changes`] tells.
+#[derive(Debug)]
+pub enum Change {
+    /// A file or a folder was created, modified or moved here. It may already be
+    /// gone. A folder can hold files that are not told.
+    At(std::path::PathBuf),
+    /// Some changes were lost, because there were too many. All must be looked at.
+    Lost,
+    /// Nothing more will be told.
+    Stopped(std::io::Error),
+}
 
 /// The answer of [`Removable::open`] for a link, a folder, a pipe...
 fn not_a_file() -> std::io::Error {

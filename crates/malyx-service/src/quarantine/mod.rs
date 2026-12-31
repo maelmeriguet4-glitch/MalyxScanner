@@ -15,14 +15,19 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use malyx_core::Evidence;
+use malyx_core::{Evidence, Report};
 use malyx_sys::Removable;
 use serde::{Deserialize, Serialize};
 
 use storage::{Key, Reader};
 
+pub(crate) use storage::hexadecimal;
+
 /// End of the names of quarantined files.
 const EXTENSION: &str = "quarantine";
+
+/// SHA-256 of the files that a person gave back, one per line.
+const RESTORED: &str = "restored.txt";
 
 /// Letters and digits that identify a quarantined file.
 const ID: usize = 8;
@@ -41,6 +46,16 @@ pub enum QuarantineError {
     /// The file is not the one that was scanned.
     #[error("the file changed since it was scanned")]
     Changed,
+    /// Without this file, the computer could stop working, so only a person can
+    /// decide.
+    #[error(
+        "not done, because this is a file of the system: without it, this computer could stop \
+         working"
+    )]
+    PartOfTheSystem,
+    /// A person already gave this very content back.
+    #[error("not done, because you have already restored this file")]
+    GivenBack,
     /// The copy could not be made.
     #[error("the copy in the quarantine folder could not be made: {0}")]
     Copy(io::Error),
@@ -78,7 +93,8 @@ pub struct Item {
     /// Name given to it by the quarantine.
     #[serde(skip)]
     pub id: String,
-    /// Where it was. Not all paths are texts.
+    /// Where it was.
+    #[serde(with = "crate::text")]
     path: OsString,
     /// When it was put in quarantine, in seconds since 1970.
     pub date: u64,
@@ -148,6 +164,41 @@ impl Quarantine {
         Self { folder }
     }
 
+    /// Puts a file in quarantine without asking anyone, because the scan proved
+    /// that it is malicious.
+    pub fn add_malicious(&self, report: &Report) -> Result<Added, QuarantineError> {
+        if crate::is_part_of_the_system(report.path()) {
+            return Err(QuarantineError::PartOfTheSystem);
+        }
+        if report
+            .sha256()
+            .is_some_and(|sha256| self.was_restored(sha256))
+        {
+            return Err(QuarantineError::GivenBack);
+        }
+        self.add(report.path(), report.sha256(), report.evidence())
+    }
+
+    /// A person gave this content back, and has not put it in quarantine since.
+    pub fn was_restored(&self, sha256: &str) -> bool {
+        let list = fs::read_to_string(self.folder.join(RESTORED));
+        list.is_ok_and(|list| list.lines().any(|line| line == sha256))
+    }
+
+    /// Changes the answer of [`Self::was_restored`].
+    fn set_restored(&self, sha256: &str, restored: bool) -> io::Result<()> {
+        if self.was_restored(sha256) == restored {
+            return Ok(());
+        }
+        let place = self.folder.join(RESTORED);
+        let list = fs::read_to_string(&place).unwrap_or_default();
+        let others = list.lines().filter(|line| *line != sha256);
+        let list: Vec<&str> = others.chain(restored.then_some(sha256)).collect();
+        let new = place.with_extension("new");
+        fs::write(&new, list.join("\n"))?;
+        fs::rename(new, place)
+    }
+
     /// Puts a file in quarantine. `reasons` tell what was found in it, and
     /// `sha256` is what was scanned: another content is refused.
     pub fn add(
@@ -173,7 +224,7 @@ impl Quarantine {
         let names = source.names().map_err(QuarantineError::Open)?;
         let mut item = Item {
             id: String::new(),
-            date: seconds(SystemTime::now()),
+            date: crate::now(),
             size: 0,
             sha256: String::new(),
             reasons: reasons.to_vec(),
@@ -201,11 +252,15 @@ impl Quarantine {
             source.remove().map_err(QuarantineError::StillThere)
         });
         match result {
-            Ok(name_is_free) => Ok(Added {
-                item,
-                name_is_free,
-                other_names: names.saturating_sub(1),
-            }),
+            Ok(name_is_free) => {
+                // At worst, the next one that arrives is left in place.
+                let _ = self.set_restored(&item.sha256, false);
+                Ok(Added {
+                    item,
+                    name_is_free,
+                    other_names: names.saturating_sub(1),
+                })
+            }
             Err(error) => {
                 drop(file);
                 // The original is still there, so the copy is useless. If this
@@ -313,9 +368,13 @@ impl Quarantine {
                 error,
             })?,
         };
-        if let Err(error) = give_back(&mut reader, file, &path) {
+        // First, so that no watch catches the file again as soon as it is back.
+        let sha256 = reader.item.sha256.clone();
+        let result = self.set_restored(&sha256, true);
+        if let Err(error) = result.and_then(|()| give_back(&mut reader, file, &path)) {
             // Half a file is worse than none, and the copy is still there.
             let _ = fs::remove_file(&path);
+            let _ = self.set_restored(&sha256, false);
             return Err(match error.kind() {
                 ErrorKind::InvalidData => QuarantineError::Damaged(error.to_string()),
                 _ => QuarantineError::Restore {

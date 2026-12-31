@@ -65,14 +65,19 @@ fn a_scan_puts_only_malicious_files_in_quarantine() {
     let list = malyx(folder.path(), &["quarantine", "list"], 0);
     assert!(list.contains("Nothing is in quarantine"), "{list}");
 
-    let text = malyx(
-        folder.path(),
-        &["scan", "--quarantine", "--json", "files"],
-        1,
-    );
-    let line = text
-        .lines()
-        .find(|line| line.contains(r#""type":"quarantine""#));
+    // Otherwise, a false alarm could never be corrected.
+    let args = ["scan", "--quarantine", "files"];
+    let text = malyx(folder.path(), &args, 1);
+    assert!(text.contains("already restored"), "{text}");
+    assert!(files.join("eicar.com").exists());
+
+    malyx(folder.path(), &["quarantine", "add", "files/eicar.com"], 0);
+    fs::write(files.join("again.com"), eicar()).unwrap();
+    let args = ["scan", "--quarantine", "--json", "files"];
+    let text = malyx(folder.path(), &args, 1);
+    assert!(!files.join("again.com").exists());
+    let mut lines = text.lines();
+    let line = lines.find(|line| line.contains(r#""type":"quarantine""#));
     let id = id_after(line.unwrap(), r#""id":""#);
     malyx(folder.path(), &["quarantine", "delete", &id], 0);
     malyx(folder.path(), &["quarantine", "restore", &id], 2);

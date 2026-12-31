@@ -3,9 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::bail;
-use malyx_core::Report;
-use malyx_service::{Added, Item, Quarantine, Stored, is_part_of_the_system};
+use malyx_core::Evidence;
+use malyx_service::{Added, Item, Quarantine, Stored};
 use malyx_update::date;
 
 use crate::output::printable;
@@ -72,17 +71,6 @@ fn each<T: AsRef<std::ffi::OsStr>>(all: &[T], action: impl Fn(&T) -> anyhow::Res
     code
 }
 
-/// What `malyx scan --quarantine` does with a malicious file.
-pub(crate) fn add_malicious(quarantine: &Quarantine, report: &Report) -> anyhow::Result<Added> {
-    if is_part_of_the_system(report.path()) {
-        bail!(
-            "not done, because this is a file of the system: without it, this computer could \
-             stop working. If you are sure, use `malyx quarantine add`"
-        );
-    }
-    Ok(quarantine.add(report.path(), report.sha256(), report.evidence())?)
-}
-
 /// The end of a sentence about a file that is now in quarantine.
 pub(crate) fn describe(added: &Added) -> String {
     let mut text = format!("in quarantine, as {}.", added.item.id);
@@ -129,12 +117,16 @@ fn show_item(item: &Item) {
         item.size,
         show(item.path())
     );
-    for reason in &item.reasons {
+    show_reasons(&item.reasons);
+}
+
+pub(crate) fn show_reasons(reasons: &[Evidence]) {
+    for reason in reasons {
         let summary = printable(&reason.summary);
         println!("          {summary} [{}]", printable(&reason.id));
     }
 }
 
-fn show(path: &Path) -> String {
+pub(crate) fn show(path: &Path) -> String {
     printable(&path.to_string_lossy())
 }

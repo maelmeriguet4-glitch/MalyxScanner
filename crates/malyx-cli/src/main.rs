@@ -6,6 +6,7 @@ mod output;
 mod quarantine;
 mod sarif;
 mod update;
+mod watch;
 
 use std::fs::File;
 use std::io::{self, BufReader, Write};
@@ -54,6 +55,12 @@ enum Command {
     /// 3 needs review, 4 incomplete analysis. The most serious one wins.
     #[command(verbatim_doc_comment)]
     Scan(ScanArgs),
+    /// Scan the files that arrive in folders, until you stop it with Ctrl+C.
+    ///
+    /// Nothing is blocked: a file can be opened before the end of its scan.
+    Watch(watch::Args),
+    /// List what was found by the watch.
+    History,
     /// Put files where they can do nothing, or give them back.
     #[command(subcommand)]
     Quarantine(quarantine::Command),
@@ -113,6 +120,8 @@ struct ScanArgs {
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Scan(args) => scan(&args).map(|summary| exit_code(&summary)),
+        Command::Watch(args) => watch::run(&args).map(|()| NOTHING_FOUND),
+        Command::History => watch::history().map(|()| NOTHING_FOUND),
         Command::Quarantine(command) => quarantine::run(&command),
         Command::Update(args) => update::run(&args).map(|()| NOTHING_FOUND),
         Command::SelfTest => self_test(),
@@ -151,7 +160,8 @@ fn self_test() -> anyhow::Result<u8> {
     })
 }
 
-fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
+/// Rules and known malware of this computer, and the date of the last update.
+fn detections() -> anyhow::Result<(Detections, Option<u64>)> {
     let update = update::installed()?;
     let last_update = update.as_ref().map(Update::created);
     let mut detections = Detections {
@@ -164,6 +174,11 @@ fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
         detections.rules = rules;
         detections.known.push(known);
     }
+    Ok((detections, last_update))
+}
+
+fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
+    let (mut detections, last_update) = detections()?;
     if let Some(folder) = &args.rules {
         detections.rules =
             RuleSource::from_folder(folder).context("the detection rules could not be loaded")?;
@@ -211,8 +226,8 @@ fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
             if let Some(quarantine) = &quarantine
                 && report.verdict() == Verdict::Malicious
             {
-                let result = quarantine::add_malicious(quarantine, &report);
-                output.quarantined(report.path(), &result)?;
+                let result = quarantine.add_malicious(&report);
+                output.quarantined(report.path(), &result.map_err(|error| error.to_string()))?;
             }
         }
     }

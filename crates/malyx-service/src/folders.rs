@@ -16,6 +16,32 @@ fn variable(name: &str) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
+/// The folder where browsers put files.
+pub fn downloads() -> Option<PathBuf> {
+    if let Some(folder) = malyx_sys::downloads() {
+        return Some(folder);
+    }
+    // On Linux, its name depends on the language of the desktop.
+    let home = variable(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+    let settings = variable("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+    let settings = std::fs::read_to_string(settings.join("user-dirs.dirs"));
+    let chosen = settings
+        .ok()
+        .and_then(|text| chosen_downloads(&text, &home));
+    Some(chosen.unwrap_or_else(|| home.join("Downloads")))
+}
+
+/// Reads a line such as `XDG_DOWNLOAD_DIR="$HOME/Downloads"`.
+fn chosen_downloads(settings: &str, home: &Path) -> Option<PathBuf> {
+    let mut lines = settings.lines().map(str::trim);
+    let value = lines.find_map(|line| line.strip_prefix("XDG_DOWNLOAD_DIR="))?;
+    let value = value.trim_matches('"');
+    match value.strip_prefix("$HOME") {
+        Some(inside) => Some(home.join(inside.trim_start_matches('/'))),
+        None => Some(PathBuf::from(value)).filter(|path| path.is_absolute()),
+    }
+}
+
 /// Folders of Linux whose files are installed by the system.
 const SYSTEM: &[&str] = &[
     "/bin", "/boot", "/etc", "/lib", "/lib32", "/lib64", "/sbin", "/usr",
@@ -41,6 +67,23 @@ pub fn is_part_of_the_system(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_downloads_folder_has_a_name_in_each_language() {
+        let home = Path::new("/home/a");
+        let read = |text| chosen_downloads(text, home);
+        let french =
+            "# text\nXDG_DESKTOP_DIR=\"$HOME/Bureau\"\nXDG_DOWNLOAD_DIR=\"$HOME/Téléchargements\"";
+        assert_eq!(read(french), Some(home.join("Téléchargements")));
+        let moved = "XDG_DOWNLOAD_DIR=\"/mnt/big disk\"\n";
+        #[cfg(unix)]
+        assert_eq!(read(moved), Some("/mnt/big disk".into()));
+        #[cfg(windows)]
+        assert_eq!(read(moved), None);
+        assert_eq!(read("XDG_DOWNLOAD_DIR=\"somewhere\""), None);
+        assert_eq!(read(""), None);
+        assert!(downloads().unwrap().is_absolute());
+    }
 
     #[test]
     fn files_of_the_system_are_recognised() {

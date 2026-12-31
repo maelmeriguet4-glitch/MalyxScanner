@@ -107,6 +107,18 @@ since.
 | 3 | Needs review |
 | 4 | Incomplete analysis |
 
+### Watch your downloads
+
+Scan each file that arrives, until you stop it with Ctrl+C:
+
+```bash
+cargo run --release --bin malyx -- watch --quarantine
+```
+
+Give folders to watch others than your downloads. `malyx history` lists what was found. It
+uses 60 MB of memory, and no processor time while nothing arrives. Nothing is blocked yet: a
+file can be opened before the end of its scan.
+
 ### Quarantine
 
 The quarantine keeps a dangerous file where it can do nothing, and can give it back. Add

@@ -130,11 +130,17 @@ impl<W: Write> Output<W> {
         Ok(())
     }
 
+    /// Writes something else, only for people.
+    pub(crate) fn line(&mut self, text: &str) -> io::Result<()> {
+        writeln!(self.writer, "{text}")?;
+        self.writer.flush()
+    }
+
     /// Tells what became of a malicious file.
     pub(crate) fn quarantined(
         &mut self,
         path: &Path,
-        result: &anyhow::Result<Added>,
+        result: &Result<Added, String>,
     ) -> io::Result<()> {
         if self.format == Format::Json {
             let line = serde_json::json!({
@@ -143,13 +149,13 @@ impl<W: Write> Output<W> {
                 "id": result.as_ref().ok().map(|added| &added.item.id),
                 "name_is_free": result.as_ref().is_ok_and(|added| added.name_is_free),
                 "other_names": result.as_ref().ok().map(|added| added.other_names),
-                "error": result.as_ref().err().map(|error| format!("{error:#}")),
+                "error": result.as_ref().err(),
             });
             return writeln!(self.writer, "{line}");
         }
         let text = match result {
             Ok(added) => quarantine::describe(added),
-            Err(error) => printable(&format!("{error:#}")),
+            Err(error) => printable(error),
         };
         writeln!(self.writer, "{:16}Quarantine: {text}", "")
     }

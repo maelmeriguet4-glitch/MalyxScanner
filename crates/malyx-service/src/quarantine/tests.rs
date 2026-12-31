@@ -21,12 +21,15 @@ impl Place {
         path
     }
 
-    /// Everything that is really in the quarantine folder.
+    /// The copies that are really in the quarantine folder.
     fn copies(&self) -> Vec<PathBuf> {
         let Ok(folder) = fs::read_dir(&self.quarantine.folder) else {
             return vec![];
         };
-        folder.map(|entry| entry.unwrap().path()).collect()
+        folder
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.file_name().unwrap() != RESTORED)
+            .collect()
     }
 
     fn items(&self) -> Vec<Item> {

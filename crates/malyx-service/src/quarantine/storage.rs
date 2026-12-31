@@ -49,7 +49,7 @@ pub(super) fn key(path: &OsStr, attempt: u32) -> Key {
     hash.finalize().into()
 }
 
-pub(super) fn hexadecimal(bytes: &[u8]) -> String {
+pub(crate) fn hexadecimal(bytes: &[u8]) -> String {
     let mut text = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
         // Writing in a text never fails.

@@ -102,6 +102,19 @@ depuis.
 | 3 | À vérifier |
 | 4 | Analyse incomplète |
 
+### Surveiller vos téléchargements
+
+Analyser chaque fichier qui arrive, jusqu'à ce que vous l'arrêtiez avec Ctrl+C :
+
+```bash
+cargo run --release --bin malyx -- watch --quarantine
+```
+
+Donnez des dossiers pour surveiller autre chose que vos téléchargements. `malyx history`
+liste ce qui a été trouvé. Il utilise 60 Mo de mémoire, et aucun temps de processeur tant
+que rien n'arrive. Rien n'est encore bloqué : un fichier peut être ouvert avant la fin de son
+analyse.
+
 ### Quarantaine
 
 La quarantaine garde un fichier dangereux là où il ne peut rien faire, et peut le rendre.

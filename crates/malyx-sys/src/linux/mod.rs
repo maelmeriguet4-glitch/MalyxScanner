@@ -1,3 +1,4 @@
+mod changes;
 mod process;
 mod removable;
 mod sandbox;
@@ -9,6 +10,7 @@ use std::path::Path;
 
 use malyx_core::Signature;
 
+pub use changes::Changes;
 pub use process::{Channel, WorkerProcess};
 pub use removable::Removable;
 pub use sandbox::restrict;
@@ -21,6 +23,36 @@ pub fn open(path: &Path) -> io::Result<File> {
         // must not wait for someone to write into it.
         .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
         .open(path)
+}
+
+/// Another program has this file open and can still write in it. `false` if Linux
+/// cannot tell.
+#[allow(unsafe_code)]
+pub fn is_being_written(path: &Path) -> bool {
+    /// Missing from the `libc` crate. The same on every processor.
+    const F_SETSIG: i32 = 10;
+
+    // The owner of a file can ask to be warned before anyone writes in it. This
+    // is refused if someone already can.
+    let Ok(file) = open(path) else { return false };
+    let file = std::os::fd::AsRawFd::as_raw_fd(&file);
+    // SAFETY: the file is open, and these requests only take numbers. The signal
+    // that gives the warning stops a program unless it is one that is ignored by
+    // default, such as this one.
+    unsafe {
+        if libc::fcntl(file, F_SETSIG, libc::SIGURG) != 0 {
+            return false;
+        }
+        let refused = libc::fcntl(file, libc::F_SETLEASE, libc::F_RDLCK) != 0
+            && io::Error::last_os_error().raw_os_error() == Some(libc::EAGAIN);
+        libc::fcntl(file, libc::F_SETLEASE, libc::F_UNLCK);
+        refused
+    }
+}
+
+/// Each desktop of Linux writes it in a file, which is not read here.
+pub fn downloads() -> Option<std::path::PathBuf> {
+    None
 }
 
 /// Linux programs carry no signature that the system could check.
