@@ -171,7 +171,7 @@ The limits are those of archives. Besides, a script can only read 64 MB of itsel
   a certificate.
 - A script that decodes itself with its own functions, or with a key received from
   Internet, is not decoded. Batch, Python and shell scripts are read as they are.
-- Only the first 256 MB of a text are decoded (32 MB in UTF-16). A longer one is
+- Only the first 64 MB of a text are decoded (32 MB in UTF-16). A longer one is
   "incomplete" if it looks like a script.
 - The table used for `.vbe` and `.jse` files comes from a single source, the `scrdec`
   project, and was only checked with a few examples.

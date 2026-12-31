@@ -133,7 +133,8 @@ rule malyx_script_loads_a_program {
         reference = "https://attack.mitre.org/techniques/T1620/"
         license = "Apache-2.0"
     strings:
-        $load = /reflection\.assembly\]::load\(/ nocase ascii wide
+        // With a text between quotes, it only loads a part of Windows by its name.
+        $load = /reflection\.assembly\]::load\(\s{0,3}[^\s'"]/ nocase ascii wide
         $data1 = "FromBase64String" nocase ascii wide
         $data2 = ".DownloadData(" nocase ascii wide
         $data3 = "IO.Compression." nocase ascii wide

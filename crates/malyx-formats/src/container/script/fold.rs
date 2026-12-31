@@ -1157,7 +1157,14 @@ impl<'a, 's, 'b> Folder<'a, 's, 'b> {
             _ => None,
         };
         let from = self.token.start;
-        let node = self.expression(ASSIGN);
+        // `a = b = c = ...` goes deeper each time.
+        let node = if self.enter() {
+            let node = self.expression(ASSIGN);
+            self.leave();
+            node
+        } else {
+            self.skip()
+        };
         let mut node = self.resolve(node);
         self.target = target;
         if let Some(old) = old {
@@ -1405,7 +1412,7 @@ impl<'a, 's, 'b> Folder<'a, 's, 'b> {
     }
 
     fn report(&mut self, start: u32, end: u32, text: Rc<String>, decoded: bool, quoted: bool) {
-        if text.is_empty() || !self.shared.grow(text.len()) {
+        if text.is_empty() || !self.shared.grow_for(text.len()) {
             return;
         }
         let inner = super::unfold(text.as_bytes(), self.shared, self.level + 1);
@@ -1415,9 +1422,9 @@ impl<'a, 's, 'b> Folder<'a, 's, 'b> {
         };
         self.shared.look_for_words(&text, self.language, decoded);
         self.found.push(Replacement {
-            start: start as usize,
-            end: end as usize,
-            text,
+            start,
+            end,
+            text: text.into_boxed_slice(),
             quoted,
         });
     }

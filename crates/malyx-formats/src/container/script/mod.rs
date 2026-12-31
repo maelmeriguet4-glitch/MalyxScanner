@@ -32,7 +32,7 @@ const SAMPLE: usize = 4096;
 
 /// Longest text that is read. Attackers add useless letters to their scripts,
 /// but not that many.
-const SIZE: usize = 256 * 1024 * 1024;
+const SIZE: usize = 64 * 1024 * 1024;
 
 /// Same as `SIZE`, for texts that have to be converted first.
 const WIDE: usize = 32 * 1024 * 1024;
@@ -126,9 +126,8 @@ fn unfold(script: &[u8], shared: &Shared, level: usize) -> Option<Vec<u8>> {
         return None;
     }
     let mut result: Option<Vec<u8>> = None;
-    if let Some(decoded) = encoded::decode(script)
-        && shared.grow(decoded.len())
-    {
+    if encoded::is_encoded(script) && shared.grow_or_stop(script.len()) {
+        let decoded = encoded::decode(script);
         shared.look_for_words(&decoded, Language::VisualBasic, true);
         result = Some(decoded);
     }
@@ -144,7 +143,7 @@ fn unfold(script: &[u8], shared: &Shared, level: usize) -> Option<Vec<u8>> {
 
 /// The text with other values at some places.
 fn replace(text: &[u8], mut found: Vec<Replacement>, shared: &Shared) -> Option<Vec<u8>> {
-    found.sort_by_key(|part| (part.start, std::cmp::Reverse(part.end)));
+    found.sort_unstable_by_key(|part| (part.start, std::cmp::Reverse(part.end)));
     let added: usize = found.iter().map(|part| part.text.len() + 2).sum();
     let is_long = text.len() > LONG;
     let kept = match is_long {
@@ -152,7 +151,7 @@ fn replace(text: &[u8], mut found: Vec<Replacement>, shared: &Shared) -> Option<
         false => usize::MAX,
     };
     let size = text.len().min(kept) + added;
-    if found.is_empty() || !shared.grow(size) {
+    if found.is_empty() || !shared.grow_or_stop(size) {
         return None;
     }
     let mut result = Vec::with_capacity(size);
@@ -167,14 +166,15 @@ fn replace(text: &[u8], mut found: Vec<Replacement>, shared: &Shared) -> Option<
     };
     let mut at = 0;
     for part in found {
+        let (start, end) = (part.start as usize, part.end as usize);
         // A part can hold another one.
-        if part.start < at {
+        if start < at {
             continue;
         }
-        keep(&mut result, text.get(at..part.start).unwrap_or_default());
+        keep(&mut result, text.get(at..start).unwrap_or_default());
         let quote: &[u8] = if part.quoted { b"\"" } else { b"" };
         result.extend([quote, &part.text, quote].concat());
-        at = part.end.max(part.start);
+        at = end.max(start);
     }
     keep(&mut result, text.get(at..).unwrap_or_default());
     Some(result)
@@ -359,10 +359,14 @@ fn commands(text: &[u8], shared: &Shared, level: usize) -> Vec<Replacement> {
         }
         let is_blank = |byte: &&u8| matches!(byte, b' ' | b'\t' | b'"' | b'\'' | b'^' | b'`');
         let blanks = rest[letters..].iter().take_while(is_blank).count();
+        // Inside base64, "/" is a letter like the others.
+        if blanks == 0 {
+            continue;
+        }
         let start = letters + blanks;
         let is_base64 = |byte: &&u8| text::base64_digit(**byte).is_some();
         let count = rest[start..].iter().take_while(is_base64).count();
-        if blanks == 0 || count < 16 {
+        if count < 16 {
             continue;
         }
         let end = start + count;
@@ -371,7 +375,7 @@ fn commands(text: &[u8], shared: &Shared, level: usize) -> Vec<Replacement> {
         let Some(command) = decoded.and_then(|bytes| shared::wide_to_text(&bytes)) else {
             continue;
         };
-        if !shared.grow(command.len()) {
+        if !shared.grow_for(command.len()) {
             break;
         }
         let command =
@@ -379,9 +383,9 @@ fn commands(text: &[u8], shared: &Shared, level: usize) -> Vec<Replacement> {
         shared.look_for_words(&command, Language::PowerShell, true);
         done = dash + 1 + end;
         found.push(Replacement {
-            start: dash + 1 + start,
-            end: done,
-            text: command,
+            start: (dash + 1 + start) as u32,
+            end: done as u32,
+            text: command.into_boxed_slice(),
             quoted: true,
         });
     }

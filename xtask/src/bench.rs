@@ -145,9 +145,12 @@ pub(crate) fn run_one(args: &OneArgs) -> anyhow::Result<()> {
     let scan_ms = start.elapsed().as_millis();
     ensure!(
         result.as_ref().is_ok_and(|analysis| {
-            // The end of the file in the ZIP does not fit in memory.
-            let partly =
-                |gap: &Gap| matches!(gap, Gap::Inside { gap, .. } if **gap == Gap::PartlyScanned);
+            // The end of the file in the ZIP does not fit in memory, nor does
+            // all that a huge script hides.
+            let partly = |gap: &Gap| match gap {
+                Gap::Inside { gap, .. } => **gap == Gap::PartlyScanned,
+                gap => *gap == Gap::TooMuchContent,
+            };
             analysis.gaps.iter().all(partly) && analysis.bytes_scanned == size
         }),
         "the file was not fully scanned: {result:?}"

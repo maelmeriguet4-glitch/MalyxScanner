@@ -116,7 +116,7 @@ fn tar_of(files: &[(String, Vec<u8>)]) -> Vec<u8> {
     builder.into_inner().unwrap()
 }
 
-fn gz(content: &[u8]) -> Vec<u8> {
+pub(super) fn gz(content: &[u8]) -> Vec<u8> {
     let mut writer = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
     writer.write_all(content).unwrap();
     writer.finish().unwrap()

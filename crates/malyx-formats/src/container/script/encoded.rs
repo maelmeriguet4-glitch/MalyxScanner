@@ -22,10 +22,15 @@ const LETTERS: [&[u8; 96]; 3] = [
 /// What a tab becomes in each column.
 const TAB: [u8; 3] = [123, 87, 110];
 
-/// Decodes every encoded part, and keeps the rest. `None` if there is none.
-pub(super) fn decode(text: &[u8]) -> Option<Vec<u8>> {
-    let mut result = vec![];
-    let mut found = false;
+/// The text has an encoded part.
+pub(super) fn is_encoded(text: &[u8]) -> bool {
+    memchr::memmem::find_iter(text, START)
+        .any(|start| length(&text[start + START.len()..]).is_some())
+}
+
+/// Decodes every encoded part, and keeps the rest. The result is not longer.
+pub(super) fn decode(text: &[u8]) -> Vec<u8> {
+    let mut result = Vec::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = memchr::memmem::find(rest, START) {
         let body = &rest[start + START.len()..];
@@ -38,7 +43,6 @@ pub(super) fn decode(text: &[u8]) -> Option<Vec<u8>> {
         let encoded = &body[..length.min(body.len())];
         result.extend_from_slice(&rest[..start]);
         decode_part(encoded, &mut result);
-        found = true;
         rest = &body[encoded.len()..];
         // The sum of the letters and the end mark follow.
         rest = match rest.get(8..12) {
@@ -47,7 +51,7 @@ pub(super) fn decode(text: &[u8]) -> Option<Vec<u8>> {
         };
     }
     result.extend_from_slice(rest);
-    found.then_some(result)
+    result
 }
 
 /// Reads the length at the start of `body`: eight letters of base64.

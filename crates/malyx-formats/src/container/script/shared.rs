@@ -20,17 +20,20 @@ const TICK: usize = 0x10000;
 /// Longest text taken out of a compressed one.
 const INFLATED: u64 = 16 * 1024 * 1024;
 
+/// Start of a content compressed with gzip.
+const GZIP: &[u8] = b"\x1F\x8B\x08";
+
 /// Longest value of an expression.
 const LONGEST: usize = 48 * 1024 * 1024;
 
 /// Contents that are no text, for one script.
 const KEPT: usize = 100;
 
-/// A part of the script, and what it is worth.
+/// A part of the script, and what it is worth. There can be a million of them.
 pub(super) struct Replacement {
-    pub(super) start: usize,
-    pub(super) end: usize,
-    pub(super) text: Vec<u8>,
+    pub(super) start: u32,
+    pub(super) end: u32,
+    pub(super) text: Box<[u8]>,
     /// This is a text, not a name.
     pub(super) quoted: bool,
 }
@@ -144,6 +147,12 @@ impl<'b> Shared<'b> {
         })
     }
 
+    /// Books memory for a new replacement, whose list can double its size.
+    pub(super) fn grow_for(&self, text: usize) -> bool {
+        const SYSTEM: usize = 32;
+        self.grow(text + SYSTEM + 3 * size_of::<Replacement>())
+    }
+
     /// Books memory. `false` if there is not enough, and then the script is not
     /// read any further. A value that is far too long is only unknown.
     pub(super) fn grow(&self, bytes: usize) -> bool {
@@ -151,6 +160,15 @@ impl<'b> Shared<'b> {
             return false;
         }
         let enough = self.held.borrow_mut().grow(bytes);
+        if !enough {
+            self.over.set(true);
+        }
+        enough
+    }
+
+    /// Same as `grow`, for something that must not be left out in silence.
+    pub(super) fn grow_or_stop(&self, bytes: usize) -> bool {
+        let enough = self.grow(bytes);
         if !enough {
             self.over.set(true);
         }
@@ -199,11 +217,8 @@ impl<'b> Shared<'b> {
 
     /// Text in these bytes, which can be compressed. Other contents are kept.
     pub(super) fn readable(&self, bytes: &[u8]) -> Option<String> {
-        if let Some(text) = to_text(bytes) {
-            return self.grow(text.len()).then_some(text);
-        }
+        let is_gzip = bytes.starts_with(GZIP);
         let mut inflated = vec![];
-        let is_gzip = bytes.starts_with(b"\x1F\x8B\x08");
         let result = match is_gzip {
             true => GzDecoder::new(bytes)
                 .take(INFLATED)
@@ -214,16 +229,30 @@ impl<'b> Shared<'b> {
         };
         // What was read before an error counts, but any bytes can look like a
         // compressed content for a moment.
-        if inflated.len() >= 16 && (result.is_ok() || is_gzip) && self.grow(inflated.len()) {
-            if let Some(text) = to_text(&inflated) {
-                return self.grow(text.len()).then_some(text);
+        let is_inflated = inflated.len() >= 16 && (result.is_ok() || is_gzip);
+        let is_cut = inflated.len() as u64 >= INFLATED;
+        // Once compressed, a text that repeats itself can look like a text.
+        let text = to_text(bytes).filter(|_| !is_gzip);
+        if is_inflated
+            && (text.is_none() || inflated.len() > bytes.len())
+            && let Some(text) = to_text(&inflated)
+        {
+            if is_cut {
+                self.over.set(true);
             }
-            if !is_gzip {
-                self.keep(&inflated);
-                return None;
-            }
+            return self.grow_or_stop(text.len()).then_some(text);
         }
-        self.keep(bytes);
+        if let Some(text) = text {
+            return self.grow_or_stop(text.len()).then_some(text);
+        }
+        if is_inflated && !is_gzip {
+            if is_cut {
+                self.over.set(true);
+            }
+            self.keep(&inflated);
+        } else {
+            self.keep(bytes);
+        }
         None
     }
 
@@ -231,7 +260,8 @@ impl<'b> Shared<'b> {
     pub(super) fn keep(&self, bytes: &[u8]) {
         let mut kept = self.kept.borrow_mut();
         let is_new = !kept.iter().any(|known| known == bytes);
-        if bytes.len() >= 16 && is_new && to_text(bytes).is_none() {
+        let is_file = bytes.starts_with(GZIP) || to_text(bytes).is_none();
+        if bytes.len() >= 16 && is_new && is_file {
             if kept.len() < KEPT && self.grow(bytes.len()) {
                 kept.push(bytes.to_vec());
             } else {

@@ -462,6 +462,16 @@ fn harmless() -> Vec<(&'static str, Vec<u8>)> {
                 .into(),
         ),
         (
+            "a script that loads a part of Windows by its name",
+            [
+                "Add-Type -AssemblyName System.IO.Compression.FileSystem\n",
+                "[System.Reflection.Assembly]::Lo",
+                "ad('WindowsBase,Version=4.0.0.0')",
+            ]
+            .concat()
+            .into(),
+        ),
+        (
             "a library that lists the functions of Windows",
             ["!<arch>\n AmsiScan", "Buffer\0Virtual", "Protect\0VirtualProtectEx\0"]
                 .concat()

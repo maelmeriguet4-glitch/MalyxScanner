@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use malyx_core::Gap;
 
-use super::super::tests::{Seen, open};
+use super::super::tests::{Seen, gz, open};
 use super::super::{Budget, Container};
 use super::lexer::{Language, Lexer};
 
@@ -276,12 +276,30 @@ fn files_written_in_base64_are_given() {
 /// The start of a well-known example of encoded script.
 #[test]
 fn encoded_scripts_are_decoded() {
-    let view = super::encoded::decode(b"before #@~^DgAAAA==\\ko$K6,JC").unwrap();
+    let view = super::encoded::decode(b"before #@~^DgAAAA==\\ko$K6,JC");
     assert_eq!(view, b"before MsgBox \"H");
-    assert_eq!(super::encoded::decode(b"#@~^ is only a mark"), None);
+    assert!(super::encoded::is_encoded(b"before #@~^DgAAAA=="));
+    assert!(!super::encoded::is_encoded(b"#@~^ is only a mark"));
     // What the encoder leaves as it is.
-    let view = super::encoded::decode(b"#@~^BgAAAA==@!@#@&\xE9end").unwrap();
+    let view = super::encoded::decode(b"#@~^BgAAAA==@!@#@&\xE9end");
     assert_eq!(&view[..4], b"<\r\n\xE9");
+}
+
+/// A command after a lot of useless text must not go unnoticed.
+#[test]
+fn a_text_that_is_only_partly_decompressed_is_reported() {
+    let too_much = || vec![Gap::TooMuchContent];
+    for (lines, gaps) in [
+        (1_000, vec![]),
+        (1_200_000, too_much()),
+        (5_000_000, too_much()),
+    ] {
+        let text = gz("Write-Output 1\n".repeat(lines).as_bytes());
+        let script = format!("iex ([Convert]::FromBase64String('{}'))", base64(&text));
+        let seen = open(script.as_bytes());
+        let found: Vec<_> = seen.gaps.into_iter().map(|(_, gap)| gap).collect();
+        assert_eq!(found, gaps, "{lines}");
+    }
 }
 
 #[test]
@@ -370,6 +388,8 @@ fn hostile_scripts_neither_stop_nor_slow_the_program() {
         format!("iex 'a'{}", many(".split", 100_000)),
         format!("var a = 'a';{}eval(a)", many("a = a.split;", 100_000)),
         format!("eval('a'{})", many(".split", 100_000)),
+        format!("eval({})", many("a=", 100_000)),
+        format!("iex {}", many("$a+=", 100_000)),
         // Many times the same work
         many("var \"", 200_000),
         many("eval(/", 200_000),
@@ -379,6 +399,7 @@ fn hostile_scripts_neither_stop_nor_slow_the_program() {
         format!("iex \"{}\"", many("${a", 200_000)),
         many("powershell -e AAAAAAAAAAAAAAAA", 50_000),
         many("#@~^AAAAAA==", 50_000),
+        format!("eval(atob('{}'))", many("/e", 300_000)),
         many("#@~^", 200_000),
         format!(
             "iex $(1..999999 | % {{ 1..999999 | % {{ {} }} }})",
