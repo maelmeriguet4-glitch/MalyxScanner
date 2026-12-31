@@ -98,6 +98,8 @@ pub fn suspicious_name(path: &Path, real: Option<&FileType>) -> Vec<Evidence> {
         && real.executable
         && HARMLESS_EXTENSIONS.contains(&last)
         && last != visible
+        // Fedora has `/usr/bin/whois.md`, with the initials of its author.
+        && !(last == "md" && real.extension == "elf")
     {
         found.push(hint(
             "malyx/disguised-program",
@@ -224,6 +226,14 @@ mod tests {
     fn regression_03_also_covers_linux_programs() {
         let real = detect_bytes(b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x03\0\x3e\0");
         assert_eq!(names("photo.jpg", &real), ["malyx/disguised-program"]);
+    }
+
+    #[test]
+    fn initials_of_an_author_are_not_a_disguise() {
+        let elf = detect_bytes(b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x03\0\x3e\0");
+        assert!(names("whois.md", &elf).is_empty());
+        let windows = detect_bytes(&pe());
+        assert_eq!(names("readme.md", &windows), ["malyx/disguised-program"]);
     }
 
     #[test]
