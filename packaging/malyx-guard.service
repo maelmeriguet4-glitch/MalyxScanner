@@ -1,0 +1,40 @@
+[Unit]
+Description=Malyx: new files wait for the end of their scan before they start
+Documentation=https://github.com/maelmeriguet4-glitch/MalyxScanner
+
+[Service]
+ExecStart=/usr/libexec/malyx/malyx-guard
+RuntimeDirectory=malyx
+Restart=on-failure
+# If it could not answer, programs would wait for nothing.
+OOMScoreAdjust=-500
+LimitNOFILE=65536
+
+# It needs the rights of the system to make programs wait, to know what they are,
+# and to follow the folders of the users. Everything else is taken away.
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service fanotify_init fanotify_mark
+SystemCallFilter=~@resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

@@ -31,6 +31,7 @@ so no other code can forget it.
 | `malyx-sys` | Everything asked directly to the system: isolation, file mapping, signatures, safe removal, changes in folders. The only place where `unsafe` is allowed. |
 | `malyx-worker` | Both sides of a scan: the program that opens files, and the isolated process that looks inside. |
 | `malyx-service` | What the command and the application share: watched folders, quarantine, history, updates, settings. |
+| `malyx-guard` | On Linux, the small service that makes new files wait for their scan. |
 | `malyx-cli` | The `malyx` command. |
 | `malyx-app` | The application: the window, and the watch in the background. |
 | `xtask` | Development tasks, such as the memory benchmark. |
@@ -183,8 +184,8 @@ text with one SHA-256 per line, that a name can follow.
 
 ## Preventing the start of a file
 
-The goal is that nothing new starts in a watched folder before the end of its scan, without a
-driver: on Windows, a driver needs a signature that costs money.
+In a watched folder, nothing starts before it is scanned, and a malicious file never starts.
+This needs no driver: on Windows, a driver needs a signature that costs money.
 
 ### Windows
 
@@ -209,6 +210,30 @@ What this does not do:
 - Drives without permissions, such as most USB sticks, cannot prevent anything. The Protection
   page tells it.
 - A file that changes after its scan is scanned again, but it can be started meanwhile.
+
+### Linux
+
+- Linux can ask a program before a file is opened (`fanotify`), and the one who opens it waits
+  for the answer. Only the system may ask for this, so the packages install a small service,
+  `malyx-guard`.
+- The service never reads a file. It hands the open file to the watch of the user, which scans it
+  and answers. It accepts only the folders of the user who asks.
+- A file is scanned when the system starts it, or when a program such as `bash` or `python` opens
+  the file that its command names. Everything else is opened at once.
+- What was already scanned gets its answer at once. The files that were there before the watch
+  are scanned the first time that they start.
+- The watch has a second scanner for this, so that nobody waits for the end of the scan of
+  another file. It stops after five minutes without a start.
+- Everything starts as before if the watch or the service stops, or if there is no answer after
+  30 seconds: a computer that does not answer any more would be worse.
+- The service has only three of the rights of the system, and cannot see the folders of the users,
+  the network or the devices: see `packaging/malyx-guard.service`.
+
+What this does not do:
+
+- The archive for other distributions has no service. The Protection page tells it.
+- A script that the terminal reads by itself (`. file`, `bash < file`), and the parts that a
+  program loads later, are not asked about. They are still scanned when they arrive.
 
 ## The application
 

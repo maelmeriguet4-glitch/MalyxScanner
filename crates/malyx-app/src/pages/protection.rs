@@ -7,8 +7,8 @@ use crate::dialog::Purpose;
 use crate::style::palette;
 use crate::widgets::{button, link, next_section, path, quiet, section, separation, small, strong};
 
-/// Only Windows can for now. The tests look at the page as it is there.
-const CAN_HOLD: bool = cfg!(any(windows, test));
+/// This system can prevent the start of a file.
+const CAN_HOLD: bool = cfg!(any(windows, target_os = "linux"));
 
 pub(crate) fn draw(ui: &mut Ui, view: &mut View<'_>) {
     let texts = view.texts;
@@ -56,7 +56,11 @@ pub(crate) fn draw(ui: &mut Ui, view: &mut View<'_>) {
                     settings.hold = hold;
                 })));
             }
-            small(ui, texts.hold_means, palette(ui).quiet);
+            let means = match cfg!(windows) {
+                true => texts.hold_on_windows,
+                false => texts.hold_on_linux,
+            };
+            small(ui, means, palette(ui).quiet);
         });
     }
 
@@ -89,6 +93,9 @@ fn folder(ui: &mut Ui, view: &mut View<'_>, folder: &std::path::Path) {
             };
             if let Some(reason) = &state.missing {
                 (palette.danger, because(texts.not_watched, reason))
+            } else if state.needs_service() {
+                let text = format!("{} {}", texts.not_held, texts.no_service);
+                (palette.warning, text)
             } else if let Some(reason) = &state.not_held {
                 (palette.warning, because(texts.not_held, reason))
             } else if state.slow.is_some() {

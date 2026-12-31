@@ -12,6 +12,7 @@ on:
     paths:
       - .github/workflows/release.yml
       - packaging/**
+      - crates/malyx-guard/**
       - xtask/src/notices.rs
 
 permissions:
@@ -44,11 +45,15 @@ jobs:
       - name: The tag must be the version of the programs
         if: github.ref_type == 'tag'
         run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
-      - run: cargo build --release --locked --bin malyx --bin malyx-app
+      - run: cargo build --release --locked --bin malyx --bin malyx-app --bin malyx-guard
       - name: Gather the files
         run: |
           mkdir programs
-          cp target/release/malyx{,-app}"$([ "$RUNNER_OS" = Windows ] && echo .exe)" programs
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/release/malyx{,-app}.exe programs
+          else
+            cp target/release/malyx{,-app,-guard} programs
+          fi
           cargo xtask notices --output programs/notices.txt
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -106,8 +111,38 @@ jobs:
       - name: Install, use and remove
         # The programs isolate themselves with system calls that Docker hides.
         run: |
-          docker run --rm --security-opt seccomp=unconfined \
+          docker run --rm --security-opt seccomp=unconfined --cap-add SYS_ADMIN \
             -v "$PWD:/malyx:ro" "${{ matrix.image }}" /malyx/packaging/try-linux.sh
+
+  # On a whole system: containers have no services.
+  try-guard:
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --name packages --dir packages
+      - name: Install the package
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ./packages/*.deb
+          systemctl status malyx-guard.service
+      - run: packaging/try-guard.sh
+      - name: What the service says
+        if: always()
+        run: sudo journalctl -u malyx-guard.service
+      - name: Remove
+        run: |
+          sudo apt-get remove -y malyx
+          if systemctl is-active malyx-guard.service; then exit 1; fi
 
   try-windows:
     needs: packages
@@ -130,7 +165,7 @@ jobs:
 
   draft:
     if: github.ref_type == 'tag'
-    needs: [try-linux, try-windows]
+    needs: [try-linux, try-guard, try-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

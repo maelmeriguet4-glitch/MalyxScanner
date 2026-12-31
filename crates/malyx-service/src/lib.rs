@@ -30,7 +30,7 @@ pub use login::{set_starts_at_login, starts_at_login};
 pub use quarantine::{Added, Item, Quarantine, QuarantineError, Stored};
 pub use settings::Settings;
 pub use updates::{Installed, UpdateProblem, Updates};
-pub use watch::{Event, Options, Watch};
+pub use watch::{Event, Holding, Options, Watch};
 
 /// In seconds since 1970.
 fn now() -> u64 {

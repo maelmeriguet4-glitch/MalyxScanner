@@ -2449,6 +2449,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "malyx-guard"
+version = "4.0.0-beta.1"
+dependencies = [
+ "malyx-sys",
+ "tempfile",
+]
+
+[[package]]
 name = "malyx-known"
 version = "4.0.0-beta.1"
 dependencies = [

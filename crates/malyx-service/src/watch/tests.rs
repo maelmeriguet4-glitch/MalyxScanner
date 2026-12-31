@@ -7,6 +7,10 @@ use tempfile::TempDir;
 
 use super::*;
 
+#[cfg(target_os = "linux")]
+#[path = "gate_tests.rs"]
+mod gate;
+
 /// Time given to the watch to do something, even on a slow computer.
 const LONG: Duration = Duration::from_secs(20);
 
@@ -62,7 +66,10 @@ impl Place {
             quarantine: None,
             memory: Some(self.data.path().join("watched")),
             history: Some(History::new(self.data.path().join("history.jsonl"))),
-            hold: Some(self.quarantine()),
+            hold: Some(Holding {
+                quarantine: self.quarantine(),
+                scanner: Arc::new(|| Err("trial".into())),
+            }),
         }
     }
 
@@ -94,13 +101,13 @@ fn start(
     pace: Pace,
     scan: impl FnMut(&Path) -> Report + Send + 'static,
 ) -> (Watch, Receiver<Event>) {
-    start_with(options, pace, None, scan)
+    start_with(options, pace, |_| None, scan)
 }
 
 fn start_with(
     options: Options,
     pace: Pace,
-    system: Option<Box<dyn Hold>>,
+    system: impl FnOnce(&Arc<Inbox>) -> Option<Box<dyn Hold>>,
     scan: impl FnMut(&Path) -> Report + Send + 'static,
 ) -> (Watch, Receiver<Event>) {
     let (sender, events) = mpsc::channel();
@@ -498,28 +505,35 @@ impl Trial {
 }
 
 impl Hold for Trial {
-    fn hold(&self, place: &Path) -> std::io::Result<()> {
+    fn hold_folder(&self, folder: &Path) -> std::io::Result<()> {
+        self.hold_file(folder)
+    }
+
+    fn release_folder(&self, folder: &Path) -> std::io::Result<()> {
+        self.allow_file(folder)
+    }
+
+    fn hold_file(&self, place: &Path) -> std::io::Result<()> {
         let mut places = self.places.lock().unwrap();
         places.entry(place.into()).or_insert("held");
         Ok(())
     }
 
-    fn allow(&self, place: &Path) -> std::io::Result<bool> {
+    fn allow_file(&self, place: &Path) -> std::io::Result<()> {
         let mut places = self.places.lock().unwrap();
-        let is_held = places.get(place) == Some(&"held");
-        if is_held {
+        if places.get(place) == Some(&"held") {
             places.remove(place);
         }
-        Ok(is_held)
+        Ok(())
     }
 
-    fn refuse(&self, file: &Path) -> std::io::Result<()> {
+    fn refuse_file(&self, file: &Path) -> std::io::Result<()> {
         self.places.lock().unwrap().insert(file.into(), "refused");
         Ok(())
     }
 
-    fn number(&self, _: &Path) -> std::io::Result<u64> {
-        Ok(7)
+    fn number(&self, _: &Path) -> Option<u64> {
+        Some(7)
     }
 
     fn find(&self, _: &Path, number: u64) -> std::io::Result<PathBuf> {
@@ -539,7 +553,8 @@ fn nothing_starts_before_its_scan() {
         assert_eq!(during.state(path), "held", "{}", path.display());
         scan(path)
     };
-    let hold = Some(Box::new(system.clone()) as _);
+    let hold = system.clone();
+    let hold = |_: &_| Some(Box::new(hold) as _);
     let (watch, events) = start_with(place.options(), FAST, hold, looked);
     let root = place.downloads.path();
     watch.set_folders(vec![root.into()]);
@@ -588,8 +603,9 @@ fn a_file_that_leaves_before_its_scan_is_not_held_for_ever() {
     fs::write(&new, "hello").unwrap();
     let system = Trial::default();
     *system.moved.lock().unwrap() = Some(new.clone());
-    system.hold(&new).unwrap();
-    let hold = Some(Box::new(system.clone()) as _);
+    system.hold_file(&new).unwrap();
+    let hold = system.clone();
+    let hold = |_: &_| Some(Box::new(hold) as _);
     let (watch, events) = start_with(place.options(), FAST, hold, scan);
     watch.set_folders(vec![place.downloads.path().into()]);
     watched(&events, place.downloads.path());
@@ -642,7 +658,12 @@ fn windows_refuses_to_start_what_is_not_scanned() {
         assert!(!is_started, "{}", path.display());
         scan(path)
     };
-    let (watch, events) = start_with(place.options(), FAST, hold::system(), during);
+    let (watch, events) = start_with(
+        place.options(),
+        FAST,
+        |_| Some(Box::new(hold::Permissions)),
+        during,
+    );
     watch.set_folders(vec![place.downloads.path().into()]);
     watched(&events, place.downloads.path());
     for name in ["a.exe", "b.exe"] {
@@ -659,4 +680,20 @@ fn windows_refuses_to_start_what_is_not_scanned() {
     assert!(!starts(&path));
     release(place.downloads.path());
     assert!(starts(&path));
+}
+
+/// What the link shows is somewhere else.
+#[cfg(unix)]
+#[test]
+fn a_link_that_arrives_is_not_followed() {
+    let place = Place::new();
+    let other = tempfile::tempdir().unwrap();
+    fs::write(other.path().join("elsewhere"), "1").unwrap();
+    let (_watch, events) = place.watch();
+    std::os::unix::fs::symlink(other.path(), place.path("link")).unwrap();
+    std::os::unix::fs::symlink(other.path().join("elsewhere"), place.path("one")).unwrap();
+    let last = place.write("last", "2");
+    scanned(&events, &last);
+    thread::sleep(FAST.quiet * 3);
+    assert!(events.try_recv().is_err());
 }

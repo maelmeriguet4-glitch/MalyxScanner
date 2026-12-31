@@ -8,6 +8,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -17,7 +18,7 @@ use malyx_worker::{Detections, Scanner};
 use serde::{Deserialize, Serialize};
 
 use crate::settings::write_at_once;
-use crate::watch::{Event, Options, Watch};
+use crate::watch::{Event, Holding, Options, Watch};
 use crate::{History, Quarantine, Settings, Updates};
 
 /// Time between two looks at the files that can change.
@@ -72,6 +73,12 @@ impl FolderState {
     /// The folder.
     pub fn path(&self) -> &Path {
         Path::new(&self.path)
+    }
+
+    /// Files can be started before their scan because the service that prevents it
+    /// on Linux does not run.
+    pub fn needs_service(&self) -> bool {
+        self.not_held.as_deref() == Some(crate::watch::NO_SERVICE)
     }
 }
 
@@ -281,7 +288,7 @@ impl Background {
     /// called after something was found and written in the history.
     pub fn run(
         &self,
-        start: impl Fn(Detections) -> Result<Scanner, String>,
+        start: impl Fn(Detections) -> Result<Scanner, String> + Clone + Send + Sync + 'static,
         alert: impl Fn(),
     ) -> io::Result<End> {
         let Some(_lock) = self.lock("background")? else {
@@ -344,22 +351,27 @@ impl Background {
     fn watch(
         &self,
         settings: &mut Settings,
-        start: &impl Fn(Detections) -> Result<Scanner, String>,
+        start: &(impl Fn(Detections) -> Result<Scanner, String> + Clone + Send + Sync + 'static),
         alert: &impl Fn(),
         must_stop: &impl Fn() -> bool,
     ) -> Result<(), String> {
         let update = Updates::in_folder(&self.folder);
         let update_date = date(update.file());
         let (detections, _) = update.detections().map_err(|error| error.to_string())?;
-        let mut scanner = start(detections)?;
+        let mut scanner = start(detections.clone())?;
         let quarantine = Quarantine::new(self.folder.join("quarantine"));
         let held = |settings: &Settings| match settings.hold {
             true => settings.folders.clone(),
             false => vec![],
         };
         self.hold(&held(settings));
+        let start = start.clone();
+        let holding = Holding {
+            quarantine: quarantine.clone(),
+            scanner: Arc::new(move || start(detections.clone())),
+        };
         let options = Options {
-            hold: settings.hold.then(|| quarantine.clone()),
+            hold: settings.hold.then_some(holding),
             quarantine: settings.quarantine.then_some(quarantine),
             memory: Some(self.folder.join("watched")),
             history: Some(History::new(self.folder.join("history.jsonl"))),
