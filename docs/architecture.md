@@ -196,8 +196,12 @@ This needs no driver: on Windows, a driver needs a signature that costs money.
 - Reading, writing and renaming go on as usual, for the browser too.
 - Programs are scanned before the other files. The one who opens a program too early gets a
   refusal from Windows, and has to try again: permissions cannot make a program wait.
-- A malicious file that is not in quarantine can never be started, unless the quarantine gave
+- A malicious program that is not in quarantine can never be started, unless the quarantine gave
   it back.
+- Scripts, shortcuts and installers are not started but read by another program, so nothing can
+  hold them. They are scanned [as soon as they arrive](benchmarks.md#start-of-a-program), without
+  waiting half a second to know that they are complete, and a malicious one goes to quarantine
+  at once. If more than 100 files arrive together, they wait as the others do.
 - A file that leaves the folder before its scan is found where it went, thanks to its number
   on the drive, and scanned there.
 - When the watch ends, the folders are as they were before. If it was stopped by force, the
@@ -206,7 +210,10 @@ This needs no driver: on Windows, a driver needs a signature that costs money.
 What this does not do:
 
 - A program that reads a script to run it does not "start" it. A double click on a `.bat` file
-  is refused, but not `cmd /c file.bat`, nor `.js`, `.vbs` or `.msi` files.
+  is refused, but not `cmd /c file.bat`, nor `.js`, `.vbs` or `.msi` files. A program that opens
+  one of them in the few milliseconds before its scan is faster than Malyx. To close this too,
+  a part of Malyx would have to run inside PowerShell and Office (AMSI): this needs the rights
+  of an administrator, and one mistake there would stop them.
 - Drives without permissions, such as most USB sticks, cannot prevent anything. The Protection
   page tells it.
 - A file that changes after its scan is scanned again, but it can be started meanwhile.

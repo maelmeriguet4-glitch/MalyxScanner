@@ -129,7 +129,7 @@ texts! {
     paused: "Waits until protection is on", "En attente de la protection";
     blocking: "Blocking", "Blocage";
     hold: "New files cannot start before the end of their scan", "Les nouveaux fichiers ne démarrent pas avant la fin de leur analyse";
-    hold_on_windows: "If you open a new program too early, Windows says that you do not have the permission: try again a few seconds later.", "Si vous ouvrez un nouveau programme trop tôt, Windows dit que vous n'avez pas l'autorisation : réessayez quelques secondes plus tard.";
+    hold_on_windows: "If you open a new program too early, Windows says that you do not have the permission: try again a few seconds later. Scripts cannot be blocked, so they are scanned as soon as they arrive.", "Si vous ouvrez un nouveau programme trop tôt, Windows dit que vous n'avez pas l'autorisation : réessayez quelques secondes plus tard. Les scripts ne peuvent pas être bloqués : ils sont donc analysés dès leur arrivée.";
     hold_on_linux: "A new program waits for a moment before it starts. A malicious one never starts.", "Un nouveau programme attend un instant avant de démarrer. S'il est malveillant, il ne démarre pas.";
     held: "Watched, and nothing new starts before its scan", "Surveillé, et rien de nouveau ne démarre avant son analyse";
     not_held: "Watched, but new files can start before their scan", "Surveillé, mais les nouveaux fichiers peuvent démarrer avant leur analyse";
