@@ -199,6 +199,24 @@ fn hidden_dangerous_words_are_told() {
 
 /// A script can hide another one, which hides another one...
 #[test]
+fn the_content_of_every_loop_is_read() {
+    for start in [
+        "Get-Process | ForEach-Object {",
+        "$x | % {",
+        "1..5 | % {",
+        "1..5 | % { $x | % {} ;",
+        "gci | % { 1,2 | % {} ;",
+        "foreach ($i in Get-Process) {",
+        "foreach ($i in 1..3) { if ($i) { 1 }; ",
+        "while ($true) {",
+    ] {
+        let script =
+            format!("{start} $w = New-Object X; $w.('Down' + 'loadStr' + 'ing')('x'); 1 }}");
+        assert_eq!(hidden(&script), ["downloadstring"], "{script}");
+    }
+}
+
+#[test]
 fn scripts_inside_scripts_are_read() {
     let wide = |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_le_bytes).collect() };
     let mut script = "&('i' + 'ex') \"Write-Output Hello\"".to_owned();

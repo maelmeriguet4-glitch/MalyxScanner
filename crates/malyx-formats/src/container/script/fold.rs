@@ -1233,6 +1233,10 @@ impl<'a, 's, 'b> Folder<'a, 's, 'b> {
         if !self.is('{') {
             return self.unknown(vec![left], start, mark);
         }
+        // Without a list, the block is read like the rest of the script.
+        if self.count(&left).is_none() {
+            return self.unknown(vec![left], start, mark);
+        }
         let Some(body) = self.block() else {
             return self.unknown(vec![left], start, mark);
         };
@@ -1321,6 +1325,11 @@ impl<'a, 's, 'b> Folder<'a, 's, 'b> {
                 Value::Letter(letter) => letters.push(letter),
                 _ => {
                     if let Some(text) = self.text(&result) {
+                        if result.folded {
+                            let decoded = result.decoded;
+                            let shared = self.shared;
+                            shared.look_for_words(text.as_bytes(), self.language, decoded);
+                        }
                         texts.push(plain(Value::Text(text)))
                     } else if has_numbers && self.activity == activity {
                         idle += 1;
@@ -1364,7 +1373,8 @@ impl<'a, 's, 'b> Folder<'a, 's, 'b> {
                 let separator = self.is(';') || self.is('}');
                 let node = self.expression(0);
                 if !separator {
-                    last = self.resolve(node);
+                    let node = self.resolve(node);
+                    self.release(std::mem::replace(&mut last, node));
                 }
             }
             self.leave();
