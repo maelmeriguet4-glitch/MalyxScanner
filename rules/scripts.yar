@@ -102,3 +102,114 @@ rule malyx_ransom_note {
         (filesize < 200KB or uint16(0) == 0x5A4D or uint32(0) == 0x464C457F)
         and any of ($threat*) and any of ($money*) and $back1 and $pay1
 }
+
+// The rules below read scripts as they are written, and once more when what
+// they hide was decoded.
+
+rule malyx_packed_powershell {
+    meta:
+        description = "PowerShell script that unpacks or decrypts another script and runs it, without writing it to the disk"
+        strength = "hint"
+        reference = "https://attack.mitre.org/techniques/T1027/"
+        license = "Apache-2.0"
+    strings:
+        $data = "FromBase64String" nocase ascii wide
+        $unpack1 = "IO.Compression.GzipStream" nocase ascii wide
+        $unpack2 = "IO.Compression.DeflateStream" nocase ascii wide
+        $unpack3 = ".CreateDecryptor(" nocase ascii wide
+        $unpack4 = /-bxor\b/ nocase ascii wide
+        $run1 = /\b(iex|invoke-expression)\b/ nocase ascii wide
+        $run2 = /\[scriptblock\]::create\(/ nocase ascii wide
+    condition:
+        filesize < 5MB
+        and uint16(0) != 0x5A4D
+        and $data and any of ($unpack*) and any of ($run*)
+}
+
+rule malyx_script_loads_a_program {
+    meta:
+        description = "PowerShell script that runs a program without writing it to the disk"
+        strength = "hint"
+        reference = "https://attack.mitre.org/techniques/T1620/"
+        license = "Apache-2.0"
+    strings:
+        $load = /reflection\.assembly\]::load\(/ nocase ascii wide
+        $data1 = "FromBase64String" nocase ascii wide
+        $data2 = ".DownloadData(" nocase ascii wide
+        $data3 = "IO.Compression." nocase ascii wide
+        $copy = /interopservices\.marshal\]::copy\(/ nocase ascii wide
+        $memory = "VirtualAlloc" nocase ascii wide
+        $start1 = "CreateThread" nocase ascii wide
+        $start2 = "GetDelegateForFunctionPointer" nocase ascii wide
+    condition:
+        uint16(0) != 0x5A4D
+        and (($load and any of ($data*)) or ($copy and $memory and any of ($start*)))
+}
+
+rule malyx_turns_off_protection {
+    meta:
+        description = "Commands that turn off the antivirus of Windows"
+        strength = "hint"
+        reference = "https://attack.mitre.org/techniques/T1562/001/"
+        license = "Apache-2.0"
+    strings:
+        // The part of Windows that shows scripts to the antivirus.
+        $amsi1 = "amsiInitFailed" nocase ascii wide
+        $amsi2 = "AmsiScanBuffer" nocase ascii wide
+        $change1 = /\.setvalue\(/ nocase ascii wide
+        $change2 = "VirtualProtect" nocase ascii wide
+        // Libraries for programmers list all the functions of Windows too.
+        $script = /\b(add-type|dllimport|interopservices\.marshal\])/ nocase ascii wide
+        $defender1 = /set-mppreference\s[^\r\n]{0,200}-disablerealtimemonitoring[:\s]{1,5}(\$true|1)\b/ nocase ascii wide
+        $defender2 = /add-mppreference\s[^\r\n]{0,200}-exclusionpath\s{1,5}['"]?([a-z]:\\?|\$env:systemdrive\\?)['"]?\s{0,5}(["'\r\n;|]|-[a-z]|$)/ nocase ascii wide
+        $defender3 = /add-mppreference\s[^\r\n]{0,200}-exclusionextension\s{1,5}['"]?\.?exe\b/ nocase ascii wide
+        $defender4 = /\bsc(\.exe)?\s{1,5}(stop|delete)\s{1,5}windefend\b/ nocase ascii wide
+        $defender5 = /\breg(\.exe)?\s{1,5}add\s[^\r\n]{0,200}disableantispyware[^\r\n]{0,60}\/d\s{1,5}"?(0x)?1\b/ nocase ascii wide
+    condition:
+        filesize < 5MB
+        and uint16(0) != 0x5A4D
+        and (($amsi1 and $change1) or ($amsi2 and $change2 and $script) or any of ($defender*))
+}
+
+rule malyx_download_by_a_windows_tool {
+    meta:
+        description = "Uses a tool of Windows to run or download something from Internet, so that nothing else has to be installed"
+        strength = "hint"
+        reference = "https://attack.mitre.org/techniques/T1218/"
+        license = "Apache-2.0"
+    strings:
+        $certutil = /\bcertutil(\.exe)?["']?\s[^\r\n]{0,60}[\/-]urlcache\s[^\r\n]{0,80}https?:\/\// nocase ascii wide
+        $bitsadmin = /\bbitsadmin(\.exe)?["']?\s[^\r\n]{0,60}\/transfer\s[^\r\n]{0,80}https?:\/\// nocase ascii wide
+        $mshta = /\bmshta(\.exe)?["']?\s{1,5}["']?(https?:\/\/|javascript:|vbscript:)/ nocase ascii wide
+        $regsvr32 = /\bregsvr32(\.exe)?["']?\s[^\r\n]{0,60}\/i:["']?https?:\/\// nocase ascii wide
+        $rundll32 = /\brundll32(\.exe)?["']?\s{1,5}["']?javascript:/ nocase ascii wide
+    condition:
+        filesize < 1MB
+        and uint16(0) != 0x5A4D
+        and any of them
+}
+
+rule malyx_scrambled_script {
+    meta:
+        description = "Script made unreadable on purpose, and that can start programs"
+        strength = "hint"
+        reference = "https://attack.mitre.org/techniques/T1027/010/"
+        license = "Apache-2.0"
+    strings:
+        // Names given by the most common tool that scrambles JavaScript.
+        $name = /\b_0x[0-9a-f]{4,6}\b/
+        $run1 = "child_process" ascii wide
+        $run2 = "ActiveXObject" ascii wide
+        $run3 = "WScript" ascii wide
+        $run4 = /\brequire\s{0,3}\(\s{0,3}_0x[0-9a-f]{4,6}\b/
+        // The name of the object that is created comes out of a scrambled text.
+        $object = /\b(new\s{1,5}activexobject|createobject)\s{0,3}\(\s{0,3}[a-z_][a-z0-9_]{0,60}\s{0,3}\(\s{0,3}['"]/ nocase ascii wide
+        // One letter of a variable at a time, in a batch file.
+        $letter = /%[^%\s:]{1,40}:~-?[0-9]{1,4},1%/
+        // Marks that Windows ignores inside a command.
+        $caret = /\b(p(\^o\^?w|o\^w|ow\^)\^?e\^?r\^?s\^?h\^?e\^?l\^?l|m\^s\^?h\^?t\^?a)\b/ nocase
+    condition:
+        filesize < 5MB
+        and uint16(0) != 0x5A4D
+        and ((#name > 50 and any of ($run*)) or $object or #letter > 40 or $caret)
+}

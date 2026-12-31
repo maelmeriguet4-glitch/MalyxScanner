@@ -106,6 +106,35 @@ fn compressed(source: &[u8]) -> Vec<u8> {
     [&[1][..], &header.to_le_bytes(), &letters].concat()
 }
 
+/// Same trap in both files: the second one hides it.
+#[test]
+fn scripts_are_read_once_decoded() {
+    let folder = tempfile::tempdir().unwrap();
+    let words = [
+        ("vssad", "min dele"),
+        ("te shad", "ows & bcdedit /set recovery"),
+    ];
+    let end = "enabled no";
+    let [(a, b), (c, d)] = words;
+    fs::write(folder.path().join("plain.vbs"), [a, b, c, d, end].concat()).unwrap();
+    let hidden = format!(
+        "s = \"{a}\" & \"{b}\" & Chr({}) & \"{}{d}{end}\"",
+        't' as u32,
+        &c[1..]
+    );
+    fs::write(folder.path().join("hidden.vbs"), hidden).unwrap();
+    for (name, place) in [("plain.vbs", false), ("hidden.vbs", true)] {
+        let output = malyx(folder.path(), &["scan", name]);
+        assert_eq!(output.status.code(), Some(3), "{name}");
+        let text = text(&output);
+        // Told once, where it was found first.
+        assert_eq!(text.matches("malyx_deletes_backups").count(), 1, "{text}");
+        assert_eq!(text.contains("in decoded script"), place, "{text}");
+        assert_eq!(text.contains("malyx/hidden-command"), place, "{text}");
+        assert!(!text.contains("file inside"), "{text}");
+    }
+}
+
 #[test]
 fn a_missing_file_exits_with_4() {
     let folder = tempfile::tempdir().unwrap();

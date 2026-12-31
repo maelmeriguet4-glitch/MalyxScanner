@@ -100,7 +100,6 @@ scan. All are reported as incomplete, except the million empty ZIP files.
 | TAR with a name of 1.5 GB | 7 MB | 0.2 | 35 |
 | ZIP that announces 3 million files | 141 MB | 1.5 | 38 |
 | A million empty ZIP files, one after another | 22 MB | 0.6 | 50 |
-
 | PDF with seven contents of 1 GB of zeros | 7 MB | 17.7 | 71 |
 | PDF with 1.5 million scripts | 74 MB | 10.4 | 89 |
 | PDF with 8 million objects that overlap | 72 MB | 1.6 | 99 |

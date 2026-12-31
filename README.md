@@ -12,7 +12,7 @@
 > and the Python versions will not be fixed ([full list](docs/regressions.md)).
 
 > [!IMPORTANT]
-> **This is an early preview. It does not protect your computer.** Its 23 rules
+> **This is an early preview. It does not protect your computer.** Its 28 rules
 > recognise three malware families and some suspicious behaviours, far from the
 > millions that an antivirus knows. Keep Microsoft Defender or your usual antivirus.
 
@@ -47,6 +47,9 @@ NEEDS REVIEW    Downloads/photo.jpg
 - **Looks inside documents.** The macros and attached files of Word, Excel and
   PowerPoint, the scripts of PDF files, the objects hidden in RTF, and the files added
   to OneNote pages.
+- **Reads scrambled scripts.** In PowerShell, JavaScript and VBScript, texts that are cut,
+  reversed or encoded are made readable again, without running anything. Malyx tells which
+  dangerous words were hidden.
 - **Isolated.** A trapped file could attack the scanner itself. Files are therefore
   opened by a separate process that can read none of your other files, use no network
   and start no program. `malyx self-test` checks it on your computer.
@@ -95,7 +98,7 @@ since.
 |---|---|---|
 | 0 | New foundation, honest verdicts, memory measured | Done |
 | 1 | 4.0 alpha: first rules, isolated scan process, Windows signatures | Done |
-| 2 | 4.0 beta: archives, Office and PDF (done), scripts, signed rule updates | In progress |
+| 2 | 4.0 beta: archives, Office, PDF and scripts (done), known malware fingerprints, signed updates | In progress |
 | 3 | 4.0: application, watched folders, quarantine | |
 | 4 | 5.0: blocking before execution, without a kernel driver | |
 | 5 | 6.0: full antivirus, if the project gathers enough maintainers | |

@@ -91,6 +91,8 @@ pub fn suspicious_name(path: &Path, real: Option<&FileType>) -> Vec<Evidence> {
     let last = parts.next().unwrap_or_default();
     // Spaces push the real extension out of the window.
     let before = parts.next().unwrap_or_default().trim_end();
+    // `xlsx.js` only has one extension.
+    let has_two = parts.next().is_some();
     let mut found = Vec::new();
     if let Some(real) = real
         && real.executable
@@ -105,7 +107,7 @@ pub fn suspicious_name(path: &Path, real: Option<&FileType>) -> Vec<Evidence> {
             ),
         ));
     }
-    if RUNNABLE_EXTENSIONS.contains(&last) && IMITATED_EXTENSIONS.contains(&before) {
+    if has_two && RUNNABLE_EXTENSIONS.contains(&last) && IMITATED_EXTENSIONS.contains(&before) {
         found.push(hint(
             "malyx/double-extension",
             format!("The name imitates a .{before} document, but opening it runs a .{last} file."),
@@ -237,6 +239,7 @@ mod tests {
             "node.js",
             "report.pdf.bak.exe",
             "convert.json.js",
+            "xlsx.js",
         ] {
             assert_eq!(names(name, &real), [""; 0], "{name}");
         }

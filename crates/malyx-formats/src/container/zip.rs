@@ -1,7 +1,7 @@
 use std::io::Cursor;
 use std::ops::Range;
 
-use malyx_core::Gap;
+use malyx_core::{Evidence, Gap};
 use memchr::memmem;
 use zip::read::Config;
 use zip::unstable::read::ZipIterable;
@@ -71,6 +71,12 @@ pub(super) fn open_glued(bytes: &[u8], budget: &Budget, visitor: &mut dyn Visito
         }
         fn part(&mut self, name: &str, bytes: &[u8]) {
             self.0.part(name, bytes);
+        }
+        fn decoded(&mut self, name: &str, bytes: &[u8]) {
+            self.0.decoded(name, bytes);
+        }
+        fn evidence(&mut self, evidence: Evidence) {
+            self.0.evidence(evidence);
         }
         fn gap(&mut self, _: Option<&str>, _: Gap) {}
     }

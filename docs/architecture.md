@@ -119,6 +119,31 @@ pieces. Malyx undoes this before applying the rules. The limits are those of arc
 - Objects that overlap could be read again and again. The work is limited, and going
   above makes the document "incomplete".
 
+## What happens inside scripts
+
+A dangerous script seldom says what it does. It writes `"WScr" & Chr(105) & "pt.Shell"`
+instead of `"WScript.Shell"`, so that no search finds it. Malyx works out such expressions
+in every text, whatever its name: PowerShell, JavaScript, VBScript, and the macros and
+scripts found in documents.
+
+- **Nothing is run.** Malyx only knows a short list of operations on texts, numbers and
+  lists: joining, cutting, reversing, replacing, base64, `%41`, `\x41`, XOR, gzip... All the
+  rest has an unknown value.
+- The rules read the script twice: as it is written, then with each expression replaced by
+  its value. The answer says `in decoded script` when something only shows there.
+- A script can hide another one. Up to 10 are read inside each other, also after
+  `powershell -EncodedCommand` and in files encoded by the tool of Microsoft (`.vbe`,
+  `.jse`).
+- `malyx/hidden-command` is given when a dangerous word, such as `DownloadString`, can
+  only be read once decoded. An ordinary script has no reason to do this.
+- `malyx/program-in-script` is given when a text holds a whole program in base64. That
+  program is then analysed like any file.
+- Simple loops over a list are followed. Functions written by the author of the script are
+  not, so some scripts stay unreadable. A rule reports those that also have what it takes
+  to start a program.
+
+The limits are those of archives. Besides, a script can only read 64 MB of itself again.
+
 ## Where trust comes from
 
 - **Built-in rules** are part of the program and say whether they are a proof or a
@@ -144,8 +169,12 @@ pieces. Malyx undoes this before applying the rules. The limits are those of arc
   opened yet. So are the rare ZIP files that use LZMA or PPMd, old Excel files with Excel
   4.0 macros, OneNote files downloaded from its web version, and PDF files encrypted with
   a certificate.
-- Scripts are only searched for known texts. One that is written to be unreadable can
-  escape the rules.
+- A script that decodes itself with its own functions, or with a key received from
+  Internet, is not decoded. Batch, Python and shell scripts are read as they are.
+- Only the first 256 MB of a text are decoded (32 MB in UTF-16). A longer one is
+  "incomplete" if it looks like a script.
+- The table used for `.vbe` and `.jse` files comes from a single source, the `scrdec`
+  project, and was only checked with a few examples.
 - Office documents saved as a single XML or MHT file are scanned as they are, and
   nothing says that their macros are not decoded.
 - A file inside an archive is scanned completely up to about 100 MB, and less when the

@@ -9,4 +9,8 @@ and remain available under it.
 Malyx uses YARA-X (https://github.com/VirusTotal/yara-x), licensed under the
 BSD 3-Clause License, and other libraries listed in Cargo.lock.
 
+The table that decodes `.vbe` and `.jse` files was made from the one of scrdec
+(https://github.com/disjukr/scrdec), by JongChan Choi, licensed under the Zlib
+License.
+
 No third-party detection rule is included in this repository.

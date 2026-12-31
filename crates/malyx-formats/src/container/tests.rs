@@ -16,6 +16,8 @@ pub(super) const LIMIT: Duration = Duration::from_secs(60);
 pub(super) struct Seen {
     pub(super) files: Vec<(String, Vec<u8>)>,
     pub(super) gaps: Vec<(Option<String>, Gap)>,
+    /// Hints about the way the container is made.
+    pub(super) evidence: Vec<Evidence>,
 }
 
 impl Visitor for Seen {
@@ -25,6 +27,14 @@ impl Visitor for Seen {
 
     fn part(&mut self, name: &str, bytes: &[u8]) {
         self.file(name, bytes);
+    }
+
+    fn decoded(&mut self, name: &str, bytes: &[u8]) {
+        self.file(name, bytes);
+    }
+
+    fn evidence(&mut self, evidence: Evidence) {
+        self.evidence.push(evidence);
     }
 
     fn gap(&mut self, name: Option<&str>, gap: Gap) {
@@ -251,7 +261,7 @@ fn glued_archives_are_all_opened() {
 #[test]
 fn an_archive_after_a_program_is_opened() {
     let list = [("setup.exe".to_owned(), b"payload".to_vec())];
-    let program = vec![b'M'; 5000];
+    let program = vec![1; 5000];
     let installer = [program.clone(), stored("setup.exe", b"payload")].concat();
     assert_eq!(Container::all(&installer), [Container::ZipAtEnd]);
     assert_eq!(files(&installer), list);
@@ -279,7 +289,7 @@ fn a_zip_after_another_archive_is_opened() {
 
 #[test]
 fn a_program_that_reads_zip_files_is_not_one() {
-    let mut program = vec![b'M'; 5000];
+    let mut program = vec![1; 5000];
     program[100..104].copy_from_slice(b"PK\x03\x04");
     program[4000..4004].copy_from_slice(b"PK\x05\x06");
     assert_eq!(files(&program), []);
@@ -393,6 +403,12 @@ fn only_the_real_size_is_booked() {
             self.1 += 1;
         }
         fn part(&mut self, _: &str, _: &[u8]) {
+            panic!("a file is expected");
+        }
+        fn decoded(&mut self, _: &str, _: &[u8]) {
+            panic!("a file is expected");
+        }
+        fn evidence(&mut self, _: Evidence) {
             panic!("a file is expected");
         }
         fn gap(&mut self, _: Option<&str>, gap: Gap) {
