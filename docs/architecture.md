@@ -31,6 +31,7 @@ so no other code can forget it.
 | `malyx-sys` | Everything asked directly to the system: isolation, file mapping, signatures, safe removal, changes in folders. The only place where `unsafe` is allowed. |
 | `malyx-worker` | Both sides of a scan: the program that opens files, and the isolated process that looks inside. |
 | `malyx-service` | What the command and the application share: watched folders, quarantine, history, updates, settings. |
+| `malyx-guard` | On Linux, the small service that makes new files wait for their scan. |
 | `malyx-cli` | The `malyx` command. |
 | `malyx-app` | The application: the window, and the watch in the background. |
 | `xtask` | Development tasks, such as the memory benchmark. |
@@ -181,8 +182,58 @@ text with one SHA-256 per line, that a name can follow.
   stick that was never seen is new.
 - What is found is written in a history before anyone is told.
 
-This tells about a dangerous file, but does not prevent anyone from opening it before the end
-of the scan. That is the goal of milestone 4.
+## Preventing the start of a file
+
+In a watched folder, nothing starts before it is scanned, and a malicious file never starts.
+This needs no driver: on Windows, a driver needs a signature that costs money.
+
+### Windows
+
+- Windows looks at the permissions of a program before it starts it, and a folder can give a
+  permission to everything that is created in it. The watch adds one to the folder: "everyone:
+  may not start it". It is taken away from each file after its scan.
+- The user owns these files, so the rights of an administrator are not needed.
+- Reading, writing and renaming go on as usual, for the browser too.
+- Programs are scanned before the other files. The one who opens a program too early gets a
+  refusal from Windows, and has to try again: permissions cannot make a program wait.
+- A malicious file that is not in quarantine can never be started, unless the quarantine gave
+  it back.
+- A file that leaves the folder before its scan is found where it went, thanks to its number
+  on the drive, and scanned there.
+- When the watch ends, the folders are as they were before. If it was stopped by force, the
+  next start of Malyx, or the installer, does it.
+
+What this does not do:
+
+- A program that reads a script to run it does not "start" it. A double click on a `.bat` file
+  is refused, but not `cmd /c file.bat`, nor `.js`, `.vbs` or `.msi` files.
+- Drives without permissions, such as most USB sticks, cannot prevent anything. The Protection
+  page tells it.
+- A file that changes after its scan is scanned again, but it can be started meanwhile.
+
+### Linux
+
+- Linux can ask a program before a file is opened (`fanotify`), and the one who opens it waits
+  for the answer. Only the system may ask for this, so the packages install a small service,
+  `malyx-guard`.
+- The service never reads a file. It hands the open file to the watch of the user, which scans it
+  and answers. It accepts only the folders of the user who asks.
+- A file is scanned when the system starts it, or when a program such as `bash` or `python` opens
+  the file that its command names. Everything else is opened at once.
+- What was already scanned gets its answer at once. The files that were there before the watch
+  are scanned the first time that they start.
+- The watch has a second scanner for this, so that nobody waits for the end of the scan of
+  another file. It stops after five minutes without a start.
+- Everything starts as before if the watch or the service stops, or if there is no answer after
+  30 seconds: a computer that does not answer any more would be worse.
+- The service has only three of the rights of the system, and cannot see the folders of the users,
+  the network or the devices: see `packaging/malyx-guard.service`.
+
+What this does not do:
+
+- The archive for other distributions has no service. The Protection page tells it.
+- A script that the terminal reads by itself (`. file`, `bash < file`), and the parts that a
+  program loads later, are not asked about. They are still scanned when they arrive.
 
 ## The application
 

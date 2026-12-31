@@ -7,6 +7,9 @@ use crate::dialog::Purpose;
 use crate::style::palette;
 use crate::widgets::{button, link, next_section, path, quiet, section, separation, small, strong};
 
+/// This system can prevent the start of a file.
+const CAN_HOLD: bool = cfg!(any(windows, target_os = "linux"));
+
 pub(crate) fn draw(ui: &mut Ui, view: &mut View<'_>) {
     let texts = view.texts;
     let settings = &view.shared.settings;
@@ -44,6 +47,23 @@ pub(crate) fn draw(ui: &mut Ui, view: &mut View<'_>) {
         small(ui, texts.already_there, palette(ui).quiet);
     });
 
+    if CAN_HOLD {
+        next_section(ui);
+        section(ui, texts.blocking, |ui| {
+            let mut hold = settings.hold;
+            if ui.add(Checkbox::new(&mut hold, texts.hold)).changed() {
+                view.order(Order::Change(Box::new(move |settings| {
+                    settings.hold = hold;
+                })));
+            }
+            let means = match cfg!(windows) {
+                true => texts.hold_on_windows,
+                false => texts.hold_on_linux,
+            };
+            small(ui, means, palette(ui).quiet);
+        });
+    }
+
     next_section(ui);
     section(ui, texts.quarantine, |ui| {
         let mut automatic = settings.quarantine;
@@ -66,14 +86,26 @@ fn folder(ui: &mut Ui, view: &mut View<'_>, folder: &std::path::Path) {
     let (color, state) = match state {
         _ if !view.shared.settings.watch => (palette.quiet, texts.paused.to_owned()),
         None => (palette.warning, texts.paused.to_owned()),
-        Some(state) => match (&state.missing, &state.slow) {
-            (Some(reason), _) => {
+        Some(state) => {
+            let because = |text: &str, reason: &str| {
                 let reason = malyx_core::printable(reason);
-                (palette.danger, format!("{} ({reason})", texts.not_watched))
+                format!("{text} ({reason})")
+            };
+            if let Some(reason) = &state.missing {
+                (palette.danger, because(texts.not_watched, reason))
+            } else if state.needs_service() {
+                let text = format!("{} {}", texts.not_held, texts.no_service);
+                (palette.warning, text)
+            } else if let Some(reason) = &state.not_held {
+                (palette.warning, because(texts.not_held, reason))
+            } else if state.slow.is_some() {
+                (palette.good, texts.slow.to_owned())
+            } else if CAN_HOLD && view.shared.settings.hold {
+                (palette.good, texts.held.to_owned())
+            } else {
+                (palette.good, texts.watched.to_owned())
             }
-            (None, Some(_)) => (palette.good, texts.slow.to_owned()),
-            (None, None) => (palette.good, texts.watched.to_owned()),
-        },
+        }
     };
     let mut remove = false;
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {

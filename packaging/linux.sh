@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Makes the packages for Linux: linux.sh PROGRAMS NOTICES OUTPUT
 #
-# PROGRAMS holds `malyx` and `malyx-app`, NOTICES is the file written by
+# PROGRAMS holds `malyx`, `malyx-app` and `malyx-guard`, NOTICES is the file written by
 # `cargo xtask notices`, and OUTPUT is the folder of the packages.
 set -euo pipefail
 
@@ -16,7 +16,7 @@ version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
 # of the files: GitHub would change them.
 package_version=${version/-/\~}
 # The oldest glibc that has everything the programs use.
-glibc=$(objdump -T "$programs/malyx" "$programs/malyx-app" \
+glibc=$(objdump -T "$programs"/malyx{,-app,-guard} \
   | grep -o 'GLIBC_2\.[0-9]*' | sort -uV | tail -1 | cut -d_ -f2)
 summary="File scanner that explains its verdicts"
 address="https://github.com/maelmeriguet4-glitch/MalyxScanner"
@@ -25,10 +25,12 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 files="$work/files"
 install -D -m 755 -t "$files/usr/bin" "$programs/malyx" "$programs/malyx-app"
+install -D -m 755 -t "$files/usr/libexec/malyx" "$programs/malyx-guard"
+install -D -m 644 -t "$files/usr/lib/systemd/system" packaging/malyx-guard.service
 install -D -m 644 -t "$files/usr/share/applications" packaging/malyx.desktop
 install -D -m 644 -t "$files/usr/share/icons/hicolor/256x256/apps" packaging/malyx.png
 
-# For every distribution, without any installation.
+# For every distribution, without any installation. The service needs one.
 name="malyx-$version-linux-x86_64"
 mkdir "$work/$name"
 cp "$files"/usr/bin/* LICENSE "$work/$name"
@@ -42,6 +44,7 @@ cp -r "$files/usr" "$deb"
 # The only file of this folder that small systems keep.
 mkdir -p "$deb/DEBIAN" "$deb/usr/share/doc/malyx"
 cat LICENSE "$notices" > "$deb/usr/share/doc/malyx/copyright"
+install -m 755 -t "$deb/DEBIAN" packaging/debian/{postinst,prerm,postrm}
 cat > "$deb/DEBIAN/control" <<END
 Package: malyx
 Version: $package_version
@@ -84,9 +87,35 @@ cp -r "$files/usr" "%{buildroot}/usr"
 install -D -m 644 -t "%{buildroot}/usr/share/licenses/malyx" "$PWD/LICENSE"
 install -m 644 "$notices" "%{buildroot}/usr/share/licenses/malyx/THIRD-PARTY-LICENCES.txt"
 
+%post
+# The service was not in the versions before 5.
+if [ "\$1" = 1 ]; then
+$(cat packaging/start-guard.sh)
+elif [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || :
+fi
+
+%triggerun -- malyx < 5.0.0~a
+$(cat packaging/start-guard.sh)
+
+%preun
+if [ "\$1" = 0 ] && command -v systemctl > /dev/null; then
+  systemctl --no-reload disable --now malyx-guard.service || :
+fi
+
+%postun
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || :
+  if [ "\$1" != 0 ]; then
+    systemctl try-restart malyx-guard.service || :
+  fi
+fi
+
 %files
 /usr/bin/malyx
 /usr/bin/malyx-app
+/usr/lib/systemd/system/malyx-guard.service
+/usr/libexec/malyx
 /usr/share/applications/malyx.desktop
 /usr/share/icons/hicolor/256x256/apps/malyx.png
 /usr/share/licenses/malyx

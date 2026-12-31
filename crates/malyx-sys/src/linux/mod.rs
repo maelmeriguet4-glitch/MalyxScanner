@@ -1,4 +1,5 @@
 mod changes;
+pub mod guard;
 mod process;
 mod removable;
 mod sandbox;

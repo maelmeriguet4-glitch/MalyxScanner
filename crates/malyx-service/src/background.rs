@@ -8,6 +8,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -17,7 +18,7 @@ use malyx_worker::{Detections, Scanner};
 use serde::{Deserialize, Serialize};
 
 use crate::settings::write_at_once;
-use crate::watch::{Event, Options, Watch};
+use crate::watch::{Event, Holding, Options, Watch};
 use crate::{History, Quarantine, Settings, Updates};
 
 /// Time between two looks at the files that can change.
@@ -63,12 +64,21 @@ pub struct FolderState {
     pub missing: Option<String>,
     /// Why changes are only noticed after some time.
     pub slow: Option<String>,
+    /// Why files can be started before their scan, although this was asked.
+    #[serde(default)]
+    pub not_held: Option<String>,
 }
 
 impl FolderState {
     /// The folder.
     pub fn path(&self) -> &Path {
         Path::new(&self.path)
+    }
+
+    /// Files can be started before their scan because the service that prevents it
+    /// on Linux does not run.
+    pub fn needs_service(&self) -> bool {
+        self.not_held.as_deref() == Some(crate::watch::NO_SERVICE)
     }
 }
 
@@ -78,6 +88,7 @@ pub struct Background {
     folder: PathBuf,
 }
 
+/// A list of paths, in a file that another process reads.
 #[derive(Serialize, Deserialize)]
 struct Request {
     #[serde(with = "crate::text::list")]
@@ -196,6 +207,47 @@ impl Background {
             }
             thread::sleep(Duration::from_millis(100));
         }
+        // The watch did it, unless something stopped it before.
+        self.release()
+    }
+
+    /// The folders where the watch prevents the start of new files. This list stays
+    /// if the watch is stopped by force, so that nothing is held for ever.
+    fn held(&self) -> Vec<PathBuf> {
+        let bytes = fs::read(self.folder.join("held.json")).ok();
+        let list = bytes.and_then(|bytes| serde_json::from_slice::<Request>(&bytes).ok());
+        list.map_or_else(Vec::new, |list| list.paths)
+    }
+
+    /// Writes the list before the watch holds anything, and releases the folders
+    /// that are no longer in it. There must be no watch at that time.
+    fn hold(&self, folders: &[PathBuf]) {
+        let old = self.held();
+        for folder in &old {
+            if !folders.iter().any(|other| folder.starts_with(other)) {
+                crate::watch::release(folder);
+            }
+        }
+        if old != folders {
+            self.write_held(folders.to_vec());
+        }
+    }
+
+    fn write_held(&self, paths: Vec<PathBuf>) {
+        // If this fails, only a watch that is stopped by force leaves something.
+        if let Ok(bytes) = serde_json::to_vec(&Request { paths }) {
+            let _ = write_at_once(&self.folder.join("held.json"), &bytes);
+        }
+    }
+
+    /// Lets everything start again after a watch that was stopped by force, unless
+    /// there is another one.
+    pub fn release(&self) -> io::Result<()> {
+        if !self.held().is_empty()
+            && let Some(_lock) = self.lock("background")?
+        {
+            self.hold(&[]);
+        }
         Ok(())
     }
 
@@ -236,7 +288,7 @@ impl Background {
     /// called after something was found and written in the history.
     pub fn run(
         &self,
-        start: impl Fn(Detections) -> Result<Scanner, String>,
+        start: impl Fn(Detections) -> Result<Scanner, String> + Clone + Send + Sync + 'static,
         alert: impl Fn(),
     ) -> io::Result<End> {
         let Some(_lock) = self.lock("background")? else {
@@ -259,6 +311,8 @@ impl Background {
             }
             let result = self.watch(&mut settings, &start, &alert, &must_stop);
             if let Err(problem) = result {
+                // Nothing would ever be allowed.
+                self.hold(&[]);
                 let problem = Some(problem);
                 self.tell(&Status {
                     folders: vec![],
@@ -270,6 +324,7 @@ impl Background {
                 settings = new;
             }
         };
+        self.hold(&[]);
         let _ = fs::remove_file(self.status_file());
         Ok(end)
     }
@@ -296,18 +351,28 @@ impl Background {
     fn watch(
         &self,
         settings: &mut Settings,
-        start: &impl Fn(Detections) -> Result<Scanner, String>,
+        start: &(impl Fn(Detections) -> Result<Scanner, String> + Clone + Send + Sync + 'static),
         alert: &impl Fn(),
         must_stop: &impl Fn() -> bool,
     ) -> Result<(), String> {
         let update = Updates::in_folder(&self.folder);
         let update_date = date(update.file());
         let (detections, _) = update.detections().map_err(|error| error.to_string())?;
-        let mut scanner = start(detections)?;
+        let mut scanner = start(detections.clone())?;
+        let quarantine = Quarantine::new(self.folder.join("quarantine"));
+        let held = |settings: &Settings| match settings.hold {
+            true => settings.folders.clone(),
+            false => vec![],
+        };
+        self.hold(&held(settings));
+        let start = start.clone();
+        let holding = Holding {
+            quarantine: quarantine.clone(),
+            scanner: Arc::new(move || start(detections.clone())),
+        };
         let options = Options {
-            quarantine: settings
-                .quarantine
-                .then(|| Quarantine::new(self.folder.join("quarantine"))),
+            hold: settings.hold.then_some(holding),
+            quarantine: settings.quarantine.then_some(quarantine),
             memory: Some(self.folder.join("watched")),
             history: Some(History::new(self.folder.join("history.jsonl"))),
         };
@@ -349,13 +414,19 @@ impl Background {
                 let Ok(new) = Settings::load(&self.settings()) else {
                     continue;
                 };
-                if !new.watch || new.quarantine != settings.quarantine {
+                let is_same =
+                    |a: &Settings, b: &Settings| (a.quarantine, a.hold) == (b.quarantine, b.hold);
+                if !new.watch || !is_same(&new, settings) {
                     return Ok(());
                 }
                 if new.folders != settings.folders {
                     status
                         .folders
                         .retain(|one| new.folders.iter().any(|f| f == one.path()));
+                    // The watch releases those that leave.
+                    let mut all = self.held();
+                    all.extend(held(&new));
+                    self.write_held(all);
                     watch.set_folders(new.folders.clone());
                     self.tell(&status);
                 }
@@ -367,9 +438,14 @@ impl Background {
 
 impl Status {
     fn update(&mut self, event: Event) {
-        let (path, missing, slow) = match event {
-            Event::Watched { folder, slow, .. } => (folder, None, slow),
-            Event::Missing { folder, reason } => (folder, Some(reason), None),
+        let (path, missing, slow, not_held) = match event {
+            Event::Watched {
+                folder,
+                slow,
+                not_held,
+                ..
+            } => (folder, None, slow, not_held),
+            Event::Missing { folder, reason } => (folder, Some(reason), None, None),
             Event::Problem(problem) => {
                 self.problem = Some(problem);
                 return;
@@ -381,6 +457,7 @@ impl Status {
             path: path.into(),
             missing,
             slow,
+            not_held,
         });
         self.folders.sort_by(|a, b| a.path.cmp(&b.path));
     }

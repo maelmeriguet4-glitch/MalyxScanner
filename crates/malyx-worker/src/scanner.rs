@@ -102,21 +102,34 @@ impl Scanner {
     /// Scans one file. Never fails: a problem becomes a gap in the coverage,
     /// so it can never be mistaken for a file without threat.
     pub fn scan(&mut self, path: &Path) -> Report {
-        self.try_scan(path).unwrap_or_else(|gap| {
-            let size = fs::metadata(path).map_or(0, |m| m.len());
-            let coverage = Coverage::new(size, 0, self.rule_count, vec![gap]);
-            Report::new(path.to_owned(), None, None, vec![], coverage)
-        })
+        // Checked before opening: opening some devices has effects.
+        let file = match fs::metadata(path) {
+            Ok(metadata) if !metadata.is_file() => Err(Gap::NotARegularFile),
+            Ok(_) => malyx_sys::open(path).map_err(unreadable),
+            Err(error) => Err(unreadable(error)),
+        };
+        match file {
+            Ok(file) => self.scan_file(&file, path),
+            Err(gap) => self.failed(path, fs::metadata(path), gap),
+        }
     }
 
-    fn try_scan(&mut self, path: &Path) -> Result<Report, Gap> {
-        // Checked before opening: opening some devices has effects.
-        if !fs::metadata(path).map_err(unreadable)?.is_file() {
-            return Err(Gap::NotARegularFile);
-        }
-        // Everything below uses this one handle, so replacing the file under
-        // the same name cannot make two steps look at different contents.
-        let file = malyx_sys::open(path).map_err(unreadable)?;
+    /// The same as [`Scanner::scan`], for a file that is already open: what is
+    /// there now can be another one.
+    pub fn scan_file(&mut self, file: &File, path: &Path) -> Report {
+        let result = self.try_scan(file, path);
+        result.unwrap_or_else(|gap| self.failed(path, file.metadata(), gap))
+    }
+
+    fn failed(&self, path: &Path, metadata: io::Result<Metadata>, gap: Gap) -> Report {
+        let size = metadata.map_or(0, |m| m.len());
+        let coverage = Coverage::new(size, 0, self.rule_count, vec![gap]);
+        Report::new(path.to_owned(), None, None, vec![], coverage)
+    }
+
+    /// Everything uses this one file, so replacing it under the same name cannot
+    /// make two steps look at different contents.
+    fn try_scan(&mut self, file: &File, path: &Path) -> Result<Report, Gap> {
         let before = file.metadata().map_err(unreadable)?;
         if !before.is_file() {
             return Err(Gap::NotARegularFile);
@@ -130,12 +143,12 @@ impl Scanner {
             file_type,
             evidence: found,
             mut gaps,
-        } = self.analyse(&file, before.len())?;
+        } = self.analyse(file, before.len())?;
 
         let mut evidence = malyx_formats::suspicious_name(path, Some(&file_type));
         let signature = file_type
             .executable
-            .then(|| malyx_sys::signature(&file, path))
+            .then(|| malyx_sys::signature(file, path))
             .flatten();
         if signature == Some(Signature::Altered) {
             evidence.push(Evidence {

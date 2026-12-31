@@ -65,9 +65,15 @@ dans vos téléchargements est analysé en arrière-plan, même quand la fenêtr
 fichiers malveillants vont tout seuls en quarantaine, et la fenêtre s'ouvre pour vous
 prévenir.
 
+**Dans les dossiers surveillés, aucun nouveau programme ne démarre avant la fin de son
+analyse.** Sous Windows, il faut parfois l'ouvrir de nouveau quelques secondes plus tard. Sous
+Linux, il démarre simplement un instant après, avec le paquet pour Fedora ou Debian. Cela
+n'utilise aucun pilote et [a des limites](docs/architecture.md#preventing-the-start-of-a-file)
+(en anglais).
+
 ## Installer
 
-Prenez la dernière 4.0 sur la
+Prenez la dernière version sur la
 [page des versions](https://github.com/maelmeriguet4-glitch/MalyxScanner/releases) :
 
 | Système | Fichier |
@@ -75,7 +81,7 @@ Prenez la dernière 4.0 sur la
 | Windows 10 et 11 | `malyx-…-windows-setup.exe` |
 | Fedora, openSUSE | `malyx-…-linux-x86_64.rpm` |
 | Debian 12, Ubuntu 22.04, Mint 21 et plus récents | `malyx-…-linux-x86_64.deb` |
-| Autre Linux | `malyx-…-linux-x86_64.tar.gz`, à extraire où vous voulez |
+| Autre Linux | `malyx-…-linux-x86_64.tar.gz`, à extraire où vous voulez. Sans le blocage |
 
 Ouvrez ensuite **Malyx** depuis le menu de votre ordinateur. Les paquets apportent aussi la
 commande `malyx`. Sous Windows, elle est dans `%LOCALAPPDATA%\Programs\Malyx`.
@@ -172,7 +178,7 @@ seulement à vérifier n'est jamais déplacé sans vous, ni les fichiers du syst
 | 1 | 4.0 alpha : premières règles, analyse isolée, signatures Windows | Fait |
 | 2 | 4.0 bêta : archives, Office, PDF, scripts, mises à jour signées, première liste de malwares | Fait |
 | 3 | 4.0 : application, dossiers surveillés, quarantaine | Fait |
-| 4 | 5.0 : blocage avant exécution, sans pilote noyau | |
+| 4 | 5.0 : blocage avant exécution, sans pilote noyau | Fait |
 | 5 | 6.0 : antivirus complet, si le projet réunit assez de mainteneurs | |
 
 Jusqu'au palier 5, Malyx complète votre antivirus, il ne le remplace pas.

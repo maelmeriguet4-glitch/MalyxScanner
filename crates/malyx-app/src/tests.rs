@@ -463,11 +463,13 @@ fn choices_are_written_at_once() {
     screen.click("Protection");
     assert!(screen.shows("Protection arrêtée"));
     screen.click("Retirer");
+    screen.click("Les nouveaux fichiers ne démarrent pas avant la fin de leur analyse");
     screen.click("Mettre tout seul les fichiers malveillants en quarantaine");
     let expected = Settings {
         watch: false,
         folders: vec!["/one".into()],
         quarantine: false,
+        hold: false,
         language: Some("fr".into()),
         theme: Some("dark".into()),
     };

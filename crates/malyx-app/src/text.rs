@@ -127,6 +127,13 @@ texts! {
     watched: "Watched", "Surveillé";
     not_watched: "Not watched for now", "Pas surveillé pour l'instant";
     paused: "Waits until protection is on", "En attente de la protection";
+    blocking: "Blocking", "Blocage";
+    hold: "New files cannot start before the end of their scan", "Les nouveaux fichiers ne démarrent pas avant la fin de leur analyse";
+    hold_on_windows: "If you open a new program too early, Windows says that you do not have the permission: try again a few seconds later.", "Si vous ouvrez un nouveau programme trop tôt, Windows dit que vous n'avez pas l'autorisation : réessayez quelques secondes plus tard.";
+    hold_on_linux: "A new program waits for a moment before it starts. A malicious one never starts.", "Un nouveau programme attend un instant avant de démarrer. S'il est malveillant, il ne démarre pas.";
+    held: "Watched, and nothing new starts before its scan", "Surveillé, et rien de nouveau ne démarre avant son analyse";
+    not_held: "Watched, but new files can start before their scan", "Surveillé, mais les nouveaux fichiers peuvent démarrer avant leur analyse";
+    no_service: "(the service malyx-guard is missing: it comes with the packages for Fedora and Debian)", "(il manque le service malyx-guard, fourni par les paquets pour Fedora et Debian)";
     slow: "Watched, but with a delay of a few seconds", "Surveillé, mais avec quelques secondes de retard";
     no_folder: "No folder is watched yet. Add one, such as your downloads.", "Aucun dossier n'est encore surveillé. Ajoutez-en un, comme vos téléchargements.";
     automatic: "Put malicious files in quarantine by itself", "Mettre tout seul les fichiers malveillants en quarantaine";

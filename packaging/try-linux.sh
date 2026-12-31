@@ -14,6 +14,11 @@ else
   licences=/usr/share/licenses/malyx/THIRD-PARTY-LICENCES.txt
 fi
 
+# There is no system to start it here.
+/usr/libexec/malyx/malyx-guard /tmp/guard &
+sleep 1
+kill %1 || { echo "The service does not start."; exit 1; }
+
 malyx --version
 malyx self-test
 printf '%s%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-' 'STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > /tmp/a.com
@@ -24,7 +29,8 @@ grep -q "Atkinson Hyperlegible Next (font)" "$licences"
 
 # The window stays open until it is asked to close.
 Xvfb :9 -screen 0 1280x800x24 &
-trap 'kill %1' EXIT
+screen=$!
+trap 'kill "$screen"' EXIT
 sleep 2
 DISPLAY=:9 malyx-app /tmp/a.com &
 window=$!
@@ -36,4 +42,6 @@ wait "$window"
 $remove
 test ! -e /usr/bin/malyx
 test ! -e /usr/bin/malyx-app
+test ! -e /usr/libexec/malyx
+test ! -e /usr/lib/systemd/system/malyx-guard.service
 echo "Everything works."

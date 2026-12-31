@@ -603,7 +603,12 @@ impl Look {
         let mut shared = lock(&self.shared);
         shared.list = list;
         shared.explanations = explanations;
+        let is_off = !shared.settings.watch;
         drop(shared);
+        if is_off {
+            // Nothing can be done about a failure, and it is tried again next time.
+            let _ = self.background.release();
+        }
         let quarantine = Quarantine::new(self.folder.join("quarantine"));
         let quarantine_folder = self.folder.join("quarantine");
         let history_file = self.folder.join("history.jsonl");

@@ -6,6 +6,9 @@
 //!
 //! No name is ever left out: this is how the old version missed files.
 
+#[cfg(target_os = "linux")]
+mod gate;
+mod hold;
 mod inbox;
 mod seen;
 
@@ -18,12 +21,16 @@ use std::time::{Duration, Instant};
 
 use malyx_core::{Gap, Report, Verdict};
 use malyx_sys::Changes;
+use malyx_worker::Scanner;
 use walkdir::WalkDir;
 
 use crate::history::{Entry, History};
 use crate::quarantine::{Added, Quarantine};
+use hold::Hold;
 use inbox::{Inbox, News, Told};
 use seen::{Memory, state};
+
+pub(crate) use hold::release;
 
 /// What the watch does and remembers.
 #[derive(Debug, Clone, Default)]
@@ -35,6 +42,27 @@ pub struct Options {
     pub memory: Option<PathBuf>,
     /// Where detections are written, before anyone is told.
     pub history: Option<History>,
+    /// Nobody can start a file before the end of its scan. On Windows, this lasts
+    /// after the watch.
+    pub hold: Option<Holding>,
+}
+
+/// Why files can start before their scan when the service of Linux is missing.
+pub(crate) const NO_SERVICE: &str = "the service malyx-guard does not run";
+
+/// How to prevent the start of files.
+#[derive(Clone)]
+pub struct Holding {
+    /// A malicious file can start only if this quarantine gave it back.
+    pub quarantine: Quarantine,
+    /// Prepares another scanner, for the files that someone starts on Linux.
+    pub scanner: Arc<dyn Fn() -> Result<Scanner, String> + Send + Sync>,
+}
+
+impl std::fmt::Debug for Holding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.quarantine.fmt(f)
+    }
 }
 
 /// What the watch tells.
@@ -51,6 +79,8 @@ pub enum Event {
         waiting: usize,
         /// Why changes are only noticed after some time.
         slow: Option<String>,
+        /// Why files can be started before their scan, although this was asked.
+        not_held: Option<String>,
     },
     /// This folder cannot be watched for now. It will be as soon as it is back.
     Missing {
@@ -127,13 +157,16 @@ impl Watch {
         options: Options,
         tell: impl FnMut(Event) + Send + 'static,
     ) -> std::io::Result<Self> {
-        Self::with_pace(scan, options, PACE, tell)
+        let holding = options.hold.clone();
+        let system = |inbox: &Arc<Inbox>| system(holding?, inbox);
+        Self::with_pace(scan, options, PACE, system, tell)
     }
 
     fn with_pace(
         scan: impl FnMut(&Path) -> Report + Send + 'static,
         options: Options,
         pace: Pace,
+        system: impl FnOnce(&Arc<Inbox>) -> Option<Box<dyn Hold>>,
         tell: impl FnMut(Event) + Send + 'static,
     ) -> std::io::Result<Self> {
         let inbox = Arc::new(Inbox::default());
@@ -145,11 +178,14 @@ impl Watch {
                 folder: options.memory,
             },
             history: options.history,
+            hold: system(&inbox),
+            trusted: options.hold.map(|holding| holding.quarantine),
             pace,
             tell,
             folders: vec![],
             number: 0,
             pending: HashMap::new(),
+            programs: VecDeque::new(),
             ready: VecDeque::new(),
         };
         let thread = thread::Builder::new()
@@ -178,6 +214,31 @@ impl Drop for Watch {
     }
 }
 
+/// `None` if this system cannot prevent the start of a file.
+fn system(holding: Holding, inbox: &Arc<Inbox>) -> Option<Box<dyn Hold>> {
+    #[cfg(target_os = "linux")]
+    {
+        let scanner = holding.scanner;
+        let prepare = move || {
+            let mut scanner = scanner().ok()?;
+            Some(Box::new(move |file: &_, path: &_| scanner.scan_file(file, path)) as gate::Scan)
+        };
+        let place = Path::new(malyx_sys::guard::PLACE);
+        let gate = gate::Gate::new(place, Box::new(prepare), holding.quarantine, inbox);
+        Some(Box::new(gate.ok()?))
+    }
+    #[cfg(windows)]
+    {
+        let _ = (holding, inbox);
+        Some(Box::new(hold::Permissions))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = (holding, inbox);
+        None
+    }
+}
+
 struct Folder {
     root: PathBuf,
     /// Changes each time the folder is opened, to ignore what the previous
@@ -188,6 +249,8 @@ struct Folder {
     is_missing: bool,
     /// Why changes are only noticed after some time.
     slow: Option<String>,
+    /// Why files can be started before their scan.
+    not_held: Option<String>,
     /// To notice that another folder took its place.
     identity: (u64, u64),
     /// State of the files that need no scan. `None` before the first watch.
@@ -202,6 +265,8 @@ struct Folder {
 /// A file that may still be changing.
 struct Pending {
     state: u64,
+    /// See [`Hold::number`]. `None` if it is not held.
+    number: Option<u64>,
     first: Instant,
     /// Last time the state changed.
     changed: Instant,
@@ -212,6 +277,7 @@ struct Pending {
 struct Ready {
     path: PathBuf,
     state: u64,
+    number: Option<u64>,
     /// It never stops changing, so its result is given anyway.
     is_final: bool,
 }
@@ -222,11 +288,15 @@ struct Watcher<S, T> {
     quarantine: Option<Quarantine>,
     memory: Memory,
     history: Option<History>,
+    hold: Option<Box<dyn Hold>>,
+    trusted: Option<Quarantine>,
     pace: Pace,
     tell: T,
     folders: Vec<Folder>,
     number: u64,
     pending: HashMap<PathBuf, Pending>,
+    /// Scanned first: someone may want to start them.
+    programs: VecDeque<Ready>,
     ready: VecDeque<Ready>,
 }
 
@@ -237,6 +307,7 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
                 stop,
                 folders,
                 changes,
+                started,
             } = self.inbox.take(self.pause());
             if stop {
                 break;
@@ -247,9 +318,13 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
             for (number, told) in changes {
                 self.understand(number, told);
             }
+            for (state, report) in started {
+                self.start(state, report);
+            }
             self.check_folders();
             self.sort_pending();
-            if let Some(file) = self.ready.pop_front() {
+            let next = self.programs.pop_front();
+            if let Some(file) = next.or_else(|| self.ready.pop_front()) {
                 self.finish(file);
             } else {
                 self.save(false);
@@ -260,7 +335,7 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
 
     /// Time during which there is nothing to do.
     fn pause(&self) -> Duration {
-        if !self.ready.is_empty() {
+        if !self.programs.is_empty() || !self.ready.is_empty() {
             return Duration::ZERO;
         }
         let folders = self.folders.iter().flat_map(|folder| {
@@ -290,10 +365,21 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
 
         // Those that leave: what they hold was seen, except what is waiting.
         self.save(true);
-        self.folders.retain(|folder| roots.contains(&folder.root));
+        let (stay, leave) = std::mem::take(&mut self.folders)
+            .into_iter()
+            .partition(|folder| roots.contains(&folder.root));
+        self.folders = stay;
         let is_watched = |path: &Path| roots.iter().any(|root| path.starts_with(root));
         self.pending.retain(|path, _| is_watched(path));
+        self.programs.retain(|file| is_watched(&file.path));
         self.ready.retain(|file| is_watched(&file.path));
+
+        if let Some(system) = &self.hold {
+            let leave: Vec<Folder> = leave;
+            for folder in leave.iter().filter(|folder| !is_watched(&folder.root)) {
+                hold::release_with(&**system, &folder.root);
+            }
+        }
 
         for root in roots {
             if self.folders.iter().any(|folder| folder.root == root) {
@@ -307,6 +393,7 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
                 changes: None,
                 is_missing: false,
                 slow: None,
+                not_held: None,
                 identity: (0, 0),
                 is_saved: true,
                 saved: None,
@@ -317,6 +404,17 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
     }
 
     fn check_folders(&mut self) {
+        let next = self.folders.iter().map(|folder| folder.next_check).min();
+        if next.is_some_and(|next| next <= Instant::now())
+            && let Some(system) = &mut self.hold
+            && system.has_changed()
+        {
+            for folder in &mut self.folders {
+                // As if it was another one.
+                folder.identity = (0, 0);
+                folder.next_check = Instant::now();
+            }
+        }
         for index in 0..self.folders.len() {
             let now = Instant::now();
             let folder = &mut self.folders[index];
@@ -376,11 +474,17 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
         folder.identity = identity;
         let slow = changes.as_ref().err().map(ToString::to_string);
         folder.changes = changes.ok();
-        let is_news = is_first || slow != folder.slow;
+        let not_held = self.hold.as_ref().and_then(|system| {
+            let result = system.hold_folder(&folder.root);
+            result.err().map(|error| error.to_string())
+        });
+        let is_news = is_first || slow != folder.slow || not_held != folder.not_held;
         folder.slow = slow.clone();
+        folder.not_held = not_held.clone();
         folder.is_missing = false;
         let root = folder.root.clone();
         let is_new = folder.seen.is_none();
+        self.hold_folders(&root);
         let known = self.compare(index);
         if is_news {
             let waiting = self.waiting(&root);
@@ -389,7 +493,35 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
                 folder: root,
                 already_there: if is_new { known } else { 0 },
                 slow,
+                not_held,
             });
+        }
+    }
+
+    /// The system that holds the files at this place.
+    fn holds(&self, path: &Path) -> Option<&dyn Hold> {
+        let mut folders = self.folders.iter();
+        let folder = folders.find(|folder| path.starts_with(&folder.root))?;
+        let is_held = folder.not_held.is_none();
+        self.hold.as_deref().filter(|_| is_held)
+    }
+
+    /// The folders created later receive it from this one.
+    fn hold_folders(&self, root: &Path) {
+        let Some(system) = self.holds(root) else {
+            return;
+        };
+        for folder in hold::folders(root) {
+            // One that belongs to someone else is still watched.
+            let _ = system.hold_folder(&folder);
+        }
+    }
+
+    /// This file needs no scan, or no longer.
+    fn allow(&self, path: &Path) {
+        if let Some(system) = self.holds(path) {
+            // If this fails, it belongs to someone else, or it went away.
+            let _ = system.allow_file(path);
         }
     }
 
@@ -409,6 +541,7 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
         for (path, state) in files(&root) {
             if old.as_ref().is_none_or(|old| old.contains(&state)) {
                 seen.insert(state);
+                self.allow(&path);
             } else {
                 self.wait_for(path, state);
             }
@@ -437,9 +570,17 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
             return;
         };
         if told.lost {
+            let root = self.folders[index].root.clone();
+            self.hold_folders(&root);
             self.compare(index);
         }
         for path in told.paths {
+            // What a link shows is not in this folder.
+            let is_link = fs::symlink_metadata(&path).is_ok_and(|one| one.is_symlink());
+            if is_link && path != self.folders[index].root {
+                continue;
+            }
+            self.hold_folders(&path);
             for (path, state) in files(&path) {
                 self.wait_for(path, state);
             }
@@ -464,12 +605,20 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
         let folder = self.folder_of(&path);
         let seen = folder.and_then(|folder| folder.seen.as_ref());
         if seen.is_some_and(|seen| seen.contains(&state)) {
-            return;
+            // Some browsers give the permissions of the folder again at the end.
+            return self.allow(&path);
         }
+        // It may come from a folder that is not watched, or have changed.
+        let is_new = !self.pending.contains_key(&path);
+        let number = self.holds(&path).filter(|_| is_new).and_then(|system| {
+            system.hold_file(&path).ok()?;
+            system.number(&path)
+        });
         let now = Instant::now();
         let next = now + self.pace.quiet;
         let file = self.pending.entry(path).or_insert(Pending {
             state,
+            number,
             first: now,
             changed: now,
             next,
@@ -484,13 +633,15 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
     fn sort_pending(&mut self) {
         let now = Instant::now();
         let pace = self.pace;
-        let ready = &mut self.ready;
+        let (programs, ready) = (&mut self.programs, &mut self.ready);
+        let mut gone = vec![];
         self.pending.retain(|path, file| {
             if file.next > now {
                 return true;
             }
             let Some(state) = look(path) else {
                 // Many programs create files that only live for a moment.
+                gone.push((path.clone(), file.number));
                 return false;
             };
             if state != file.state {
@@ -502,9 +653,15 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
             let is_complete =
                 age >= pace.quiet && (age >= pace.quiet_open || !malyx_sys::is_being_written(path));
             if is_complete || is_final {
-                ready.push_back(Ready {
+                let queue = if is_program(path) {
+                    &mut *programs
+                } else {
+                    &mut *ready
+                };
+                queue.push_back(Ready {
                     path: path.clone(),
                     state,
+                    number: file.number,
                     is_final,
                 });
                 return false;
@@ -513,6 +670,27 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
             file.next = now + (pace.quiet + (now - file.first) / 10).min(pace.check);
             true
         });
+        for (path, number) in gone {
+            self.follow(&path, number);
+        }
+    }
+
+    /// This file left before the end of its scan. If it is still held where it
+    /// went, nobody could ever start it.
+    fn follow(&mut self, path: &Path, number: Option<u64>) {
+        let Some(folder) = self.folder_of(path).map(|folder| folder.root.clone()) else {
+            return;
+        };
+        let place = match (self.holds(path), number) {
+            (Some(system), Some(number)) => system.find(&folder, number),
+            _ => return,
+        };
+        let Ok(place) = place else { return };
+        // In a watched folder, it is scanned under its new name.
+        if self.folder_of(&place).is_none() {
+            let report = (self.scan)(&place);
+            self.conclude(report);
+        }
     }
 
     /// Scans a file, and does what follows.
@@ -520,12 +698,13 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
         let Ready {
             path,
             state,
+            number,
             is_final,
         } = file;
         match look(&path) {
             Some(now) if now == state || is_final => {}
             Some(now) => return self.wait_for(path, now),
-            None => return,
+            None => return self.follow(&path, number),
         }
         let Some(seen) = self
             .folder_of(&path)
@@ -534,7 +713,7 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
             return;
         };
         if seen.contains(&state) {
-            return;
+            return self.allow(&path);
         }
 
         let report = (self.scan)(&path);
@@ -543,7 +722,7 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
             match look(&path) {
                 Some(now) if now != state && !is_final => return self.wait_for(path, now),
                 // A file that went away meanwhile could not be read.
-                None if is_unreadable(&report) => return,
+                None if is_unreadable(&report) => return self.follow(&path, number),
                 _ => {}
             }
         }
@@ -554,12 +733,47 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
             folder.seen.get_or_insert_default().insert(state);
             folder.is_saved &= is_memory;
         }
+        // Otherwise, someone started it meanwhile, and `start` tells it.
+        if self.inbox.decide(state, self.can_start(&report)) {
+            self.conclude(report);
+        }
+    }
 
+    /// Someone started this file, so it was scanned at once.
+    fn start(&mut self, state: u64, report: Report) {
+        let is_new = self.folder_of(report.path()).is_some_and(|folder| {
+            let is_new = folder.seen.get_or_insert_default().insert(state);
+            folder.is_saved &= !is_new;
+            is_new
+        });
+        // Nobody wants to know that an old file is still harmless.
+        if is_new || report.verdict() == Verdict::Malicious {
+            self.conclude(report);
+        }
+    }
+
+    fn can_start(&self, report: &Report) -> bool {
+        let trusted = self.trusted.as_ref();
+        trusted.is_none_or(|trusted| hold::can_start(report, trusted))
+    }
+
+    /// Does what follows a scan.
+    fn conclude(&mut self, report: Report) {
+        let path = report.path();
+        let is_malicious = report.verdict() == Verdict::Malicious;
         let quarantine = self.quarantine.as_ref().filter(|_| is_malicious);
         let quarantine = quarantine.map(|quarantine| {
             let result = quarantine.add_malicious(&report);
             result.map_err(|error| error.to_string())
         });
+        if let Some(system) = &self.hold {
+            // It may be gone, or belong to someone else.
+            let _ = match self.can_start(&report) {
+                true => system.allow_file(path),
+                // It is still there if the quarantine is not automatic, or fails.
+                false => system.refuse_file(path),
+            };
+        }
         if let Some(history) = &self.history
             && matches!(report.verdict(), Verdict::Malicious | Verdict::NeedsReview)
         {
@@ -609,6 +823,15 @@ fn files(place: &Path) -> impl Iterator<Item = (PathBuf, u64)> {
             let state = look(entry.path())?;
             Some((entry.into_path(), state))
         })
+}
+
+/// Windows starts these files, or a program loads them.
+fn is_program(path: &Path) -> bool {
+    const ENDS: [&str; 10] = [
+        "exe", "com", "scr", "pif", "bat", "cmd", "dll", "cpl", "ocx", "drv",
+    ];
+    let end = path.extension().and_then(|end| end.to_str());
+    end.is_some_and(|end| ENDS.iter().any(|one| end.eq_ignore_ascii_case(one)))
 }
 
 fn is_unreadable(report: &Report) -> bool {

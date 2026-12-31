@@ -18,6 +18,7 @@
 
 use std::collections::HashMap;
 use std::io::{self, BufRead};
+use std::sync::Arc;
 
 const MAGIC: &[u8; 8] = b"MALYXFP1";
 
@@ -61,8 +62,9 @@ pub enum KnownError {
 /// A list of known malware.
 #[derive(Debug, Clone)]
 pub struct Known {
-    bytes: Vec<u8>,
-    names: Vec<String>,
+    // Shared by the copies: they can be big.
+    bytes: Arc<Vec<u8>>,
+    names: Arc<Vec<String>>,
     /// Where the fingerprints start.
     start: usize,
     trusted: bool,
@@ -134,8 +136,8 @@ impl Known {
             bytes.extend(name.to_le_bytes());
         }
         Self {
-            bytes,
-            names: names.to_vec(),
+            bytes: Arc::new(bytes),
+            names: Arc::new(names.to_vec()),
             start,
             trusted: false,
         }
@@ -178,8 +180,8 @@ impl Known {
         }
         let start = bytes.len() - rest.len();
         Ok(Self {
-            bytes,
-            names,
+            bytes: Arc::new(bytes),
+            names: Arc::new(names),
             start,
             trusted: false,
         })

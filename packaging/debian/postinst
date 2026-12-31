@@ -1,0 +1,16 @@
+#!/bin/sh
+# What the tools of Debian write for a service, for this one.
+set -e
+if [ "$1" = configure ]; then
+  deb-systemd-helper unmask malyx-guard.service > /dev/null || true
+  # True the first time, and then as long as nobody turned it off.
+  if deb-systemd-helper --quiet was-enabled malyx-guard.service; then
+    deb-systemd-helper enable malyx-guard.service > /dev/null || true
+  else
+    deb-systemd-helper update-state malyx-guard.service > /dev/null || true
+  fi
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    deb-systemd-invoke restart malyx-guard.service || true
+  fi
+fi

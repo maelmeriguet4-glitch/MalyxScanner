@@ -52,6 +52,12 @@ jobs:
           name: window-${{ matrix.os }}
           path: ${{ runner.temp }}/*.ppm
           retention-days: 7
+      # Only the system can make a program wait before it starts.
+      - name: Try the service of Linux
+        if: runner.os == 'Linux'
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo
+        run: cargo test --locked -p malyx-guard -- --ignored
       - name: Check that the analysis process is isolated
         run: cargo run --locked --bin malyx -- self-test
 

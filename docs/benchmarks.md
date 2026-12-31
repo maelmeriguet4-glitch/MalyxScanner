@@ -186,6 +186,23 @@ cargo xtask bench-memory --rules yara-rules-core.yar
 It needs about 2.2 GB of free disk space. These rules have their own licences,
 some of which are not compatible with ours, so they are not included here.
 
+## Start of a program
+
+How long a program of a watched folder waits before it starts, on Linux with the service
+`malyx-guard`. Measured on 31 December 2026, on a computer with 4 processors, with the rules of
+Malyx and without the list of known malware.
+
+| | Without Malyx | With Malyx |
+|---|---:|---:|
+| Program already scanned | 1.8 ms | 2.5 ms |
+| New program of 27 KB | 1.8 ms | 3.5 ms |
+| New program of 123 MB | | 1.0 s |
+| First start after five quiet minutes: the scanner starts too | | 0.3 s |
+| Opening a file without starting it | 0.003 ms | 0.06 ms |
+
+The service takes 2.5 MB of memory. The watch takes 29 MB while nothing starts, and 38 MB just
+after a start.
+
 ## False alarms
 
 **Question:** does Malyx accuse harmless software?

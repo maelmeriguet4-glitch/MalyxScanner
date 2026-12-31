@@ -7,11 +7,11 @@ GitHub makes the files, so nobody has to trust the computer of one person:
 2. Push a tag with the same version:
 
    ```bash
-   git tag v4.0.0-beta.1 origin/main
+   git tag v5.0.0-beta.1 origin/main
    ```
 
    ```bash
-   git push origin v4.0.0-beta.1
+   git push origin v5.0.0-beta.1
    ```
 
 3. After about half an hour, a draft appears on the releases page, with the packages and
@@ -22,7 +22,7 @@ pre-release if the version has a `-`, and publish it. GitHub then adds the files
 
 Before the draft, each package is installed, used and removed on Windows, Debian 12, Ubuntu
 22.04 and Fedora. The one of Windows is also installed above itself while the protection
-runs. A pull request that changes `packaging` does the same without making a draft.
+runs. The service of Linux is tried on a whole Ubuntu. A pull request that changes `packaging` does the same without making a draft.
 
 ## What the packages hold
 
@@ -30,6 +30,8 @@ runs. A pull request that changes `packaging` does the same without making a dra
 - The licences of everything they contain, listed by `cargo xtask notices`.
 - On Windows, everything is in the account of the user, and the rights of an administrator
   are never asked. The programs are not signed yet.
+- For Fedora and Debian, `malyx-guard`, a small service of the system that makes new files wait
+  for their scan ([how](architecture.md#linux)).
 - On Linux, they need glibc 2.35 or later, and X11 or XWayland.
 
 Removing Malyx keeps the quarantine and the settings. They are in `%LOCALAPPDATA%\malyx`, or
