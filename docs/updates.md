@@ -28,8 +28,9 @@ nothing about the computer, the user or the files.
 
 ## For the maintainer
 
-**State on 31 December 2026: no real key exists yet, so every version refuses all updates.**
-The tests use a key that is public, and that a normal build does not know: CI checks it.
+**State on 31 December 2026: Malyx knows the first key, and no update is published yet.**
+The tests use another key, which is public, and that a normal build does not know: CI checks
+it.
 
 ### Once: create the key
 

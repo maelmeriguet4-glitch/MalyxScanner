@@ -98,7 +98,7 @@ pub(crate) fn make_update(args: &UpdateArgs) -> anyhow::Result<()> {
     // The last mistake that is possible: a key that no Malyx knows.
     match Update::open(bytes) {
         Ok(_) => Ok(()),
-        Err(UpdateError::NoKey | UpdateError::Signature) => bail!(
+        Err(UpdateError::Signature) => bail!(
             "Malyx will refuse it, because this key is not in its list KEYS:\n\"{}\"",
             PublicKey::from_secret_key(&key)?.to_base64()
         ),

@@ -39,11 +39,7 @@ pub(crate) fn run(args: &Args) -> anyhow::Result<()> {
             .map_err(Into::into)
             .and_then(read)
             .with_context(|| format!("cannot read {}", path.display()))?,
-        None => {
-            // Said first if there is nothing to do with it.
-            Update::can_be_checked()?;
-            download(URL, "=https")?
-        }
+        None => download(URL, "=https")?,
     };
     let update = Update::open(bytes.clone()).context("the update was refused")?;
     let created = update.created();
