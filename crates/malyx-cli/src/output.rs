@@ -1,9 +1,12 @@
 use std::io::{self, Write};
+use std::path::Path;
 
 use malyx_core::{Gap, Report, Signature, Verdict};
+use malyx_service::Added;
 use malyx_update::date;
 use malyx_worker::{Attempts, Isolation};
 
+use crate::quarantine;
 use crate::sarif::Sarif;
 use crate::update;
 
@@ -125,6 +128,30 @@ impl<W: Write> Output<W> {
             writeln!(self.writer, "{:16}{}", "", describe(signature))?;
         }
         Ok(())
+    }
+
+    /// Tells what became of a malicious file.
+    pub(crate) fn quarantined(
+        &mut self,
+        path: &Path,
+        result: &anyhow::Result<Added>,
+    ) -> io::Result<()> {
+        if self.format == Format::Json {
+            let line = serde_json::json!({
+                "type": "quarantine",
+                "path": path.to_string_lossy(),
+                "id": result.as_ref().ok().map(|added| &added.item.id),
+                "name_is_free": result.as_ref().is_ok_and(|added| added.name_is_free),
+                "other_names": result.as_ref().ok().map(|added| added.other_names),
+                "error": result.as_ref().err().map(|error| format!("{error:#}")),
+            });
+            return writeln!(self.writer, "{line}");
+        }
+        let text = match result {
+            Ok(added) => quarantine::describe(added),
+            Err(error) => printable(&format!("{error:#}")),
+        };
+        writeln!(self.writer, "{:16}Quarantine: {text}", "")
     }
 
     pub(crate) fn summary(&mut self, summary: &Summary) -> io::Result<&mut W> {

@@ -90,6 +90,7 @@ depuis.
 | `--known FICHIER` | Signaler les fichiers dont l'empreinte SHA-256 est dans ce texte, une par ligne. Un nom peut suivre chacune |
 | `--json` | Un objet JSON par ligne |
 | `--sarif` | Un document SARIF, pour GitHub et les éditeurs de code |
+| `--quarantine` | Mettre les fichiers malveillants en quarantaine |
 | `--all` | Lister aussi les fichiers de dossiers où rien n'a été trouvé |
 | `--timeout SECONDES` | Temps accordé aux règles pour chaque fichier (120 par défaut) |
 
@@ -97,9 +98,22 @@ depuis.
 |---:|---|
 | 0 | Aucune menace trouvée |
 | 1 | Malveillant |
-| 2 | Commande incorrecte, règles, liste ou mise à jour impossibles à charger, ou isolation qui ne marche pas |
+| 2 | Commande incorrecte, règles, liste ou mise à jour impossibles à charger, isolation qui ne marche pas, ou action qui a échoué |
 | 3 | À vérifier |
 | 4 | Analyse incomplète |
+
+### Quarantaine
+
+La quarantaine garde un fichier dangereux là où il ne peut rien faire, et peut le rendre.
+Ajoutez `--quarantine` à une analyse pour y mettre ce qui est malveillant. Ce qui est
+seulement à vérifier n'est jamais déplacé sans vous, ni les fichiers du système.
+
+| Après `malyx quarantine` | Effet |
+|---|---|
+| `add FICHIER` | Mettre vous-même un fichier en quarantaine |
+| `list` | Voir ce qui est en quarantaine |
+| `restore ID` | Rendre un fichier. Il n'en remplace jamais un autre : `--to DOSSIER` choisit un autre endroit |
+| `delete ID` | Détruire un fichier pour toujours |
 
 ## Feuille de route
 

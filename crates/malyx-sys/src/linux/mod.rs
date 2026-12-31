@@ -1,4 +1,5 @@
 mod process;
+mod removable;
 mod sandbox;
 
 use std::fs::{File, OpenOptions};
@@ -9,6 +10,7 @@ use std::path::Path;
 use malyx_core::Signature;
 
 pub use process::{Channel, WorkerProcess};
+pub use removable::Removable;
 pub use sandbox::restrict;
 
 /// Opens a file to read it.

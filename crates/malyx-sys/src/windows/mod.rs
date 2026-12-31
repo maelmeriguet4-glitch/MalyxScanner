@@ -2,6 +2,7 @@
 //! everything here is `unsafe`; keep each block short and explained.
 
 mod process;
+mod removable;
 mod trust;
 
 use std::fs::File;
@@ -21,6 +22,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken}
 use crate::Isolation;
 
 pub use process::{Channel, WorkerProcess};
+pub use removable::Removable;
 pub use trust::signature;
 
 /// Opens a file to read it.

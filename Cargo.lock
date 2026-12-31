@@ -1470,6 +1470,7 @@ dependencies = [
  "malyx-core",
  "malyx-known",
  "malyx-rules",
+ "malyx-service",
  "malyx-update",
  "malyx-worker",
  "minisign",
@@ -1530,6 +1531,19 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.27",
  "yara-x",
+]
+
+[[package]]
+name = "malyx-service"
+version = "4.0.0-alpha.0"
+dependencies = [
+ "malyx-core",
+ "malyx-sys",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.27",
 ]
 
 [[package]]

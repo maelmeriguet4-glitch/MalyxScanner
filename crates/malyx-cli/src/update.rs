@@ -123,17 +123,9 @@ fn now() -> u64 {
 
 /// Where the update is installed.
 fn path() -> anyhow::Result<PathBuf> {
-    let folder = |name| {
-        let path = PathBuf::from(std::env::var_os(name).unwrap_or_default());
-        path.is_absolute().then_some(path)
-    };
-    let data = if cfg!(windows) {
-        folder("LOCALAPPDATA")
-    } else {
-        folder("XDG_DATA_HOME").or_else(|| Some(folder("HOME")?.join(".local/share")))
-    };
-    let data = data.context("the folder of your applications was not found")?;
-    Ok(data.join("malyx").join(NAME))
+    let folder = malyx_service::data_folder();
+    let folder = folder.context("the folder of your applications was not found")?;
+    Ok(folder.join(NAME))
 }
 
 /// Replaces the file at once: a scan that starts now sees the old or the new.
