@@ -1,9 +1,11 @@
 use std::io::{self, Write};
 
 use malyx_core::{Gap, Report, Signature, Verdict};
+use malyx_update::date;
 use malyx_worker::{Attempts, Isolation};
 
 use crate::sarif::Sarif;
+use crate::update;
 
 /// How results are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +26,8 @@ pub(crate) struct Summary {
     pub(crate) links_not_followed: usize,
     rules: usize,
     known: usize,
+    /// In seconds since 1970.
+    last_update: Option<u64>,
     builtin_rules: bool,
     isolation: Isolation,
 }
@@ -32,6 +36,7 @@ impl Summary {
     pub(crate) fn new(
         rules: usize,
         known: usize,
+        last_update: Option<u64>,
         builtin_rules: bool,
         isolation: Isolation,
     ) -> Self {
@@ -43,6 +48,7 @@ impl Summary {
             links_not_followed: 0,
             rules,
             known,
+            last_update,
             builtin_rules,
             isolation,
         }
@@ -136,6 +142,7 @@ impl<W: Write> Output<W> {
                 "links_not_followed": summary.links_not_followed,
                 "rules_loaded": summary.rules,
                 "known_malware_loaded": summary.known,
+                "last_update": summary.last_update.map(date),
                 "isolation": summary.isolation,
             });
             writeln!(self.writer, "{line}")?;
@@ -156,6 +163,11 @@ impl<W: Write> Output<W> {
         writeln!(self.writer, "Detection rules loaded: {}.", summary.rules)?;
         if summary.known > 0 {
             writeln!(self.writer, "Known malware loaded: {}.", summary.known)?;
+        }
+        if let Some(created) = summary.last_update {
+            let advice = update::age(created).map(|advice| format!(" {advice}"));
+            let advice = advice.unwrap_or_default();
+            writeln!(self.writer, "Last update: {}.{advice}", date(created))?;
         }
         if !summary.isolation.missing.is_empty() {
             writeln!(

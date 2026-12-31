@@ -80,6 +80,12 @@ jobs:
       - name: False alarms
         run: |
           cargo build --release --locked --bin malyx
+          # The key of the tests is public: a normal build must not know it.
+          key=$(sed -n 's/.*PUBLIC: &str = "\(.*\)".*/\1/p' crates/malyx-update/src/trial.rs)
+          if grep -q -a -F -- "$key" target/release/malyx*; then
+            echo "This build accepts the updates of the tests"
+            exit 1
+          fi
           if [ "$RUNNER_OS" = Windows ]; then
             folders=('C:\Windows\System32' 'C:\Program Files\Git' 'C:\Program Files\PowerShell'
               'C:\Program Files (x86)\Windows Kits')

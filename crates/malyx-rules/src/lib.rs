@@ -55,6 +55,8 @@ pub struct RuleFile {
 pub enum RuleSource {
     /// The rules shipped with Malyx.
     Builtin,
+    /// Rules of an update whose signature was checked.
+    Signed(Vec<RuleFile>),
     /// Rules that come from elsewhere.
     External(Vec<RuleFile>),
 }
@@ -90,8 +92,8 @@ impl RuleSource {
 /// A compiled set of rules.
 pub struct RuleSet {
     rules: yara_x::Rules,
-    /// Built-in rules are tested, so what they say about their own strength
-    /// can be believed.
+    /// The rules of the project are tested, so what they say about their own
+    /// strength can be believed.
     trusted: bool,
 }
 
@@ -99,29 +101,28 @@ impl RuleSet {
     /// Compiles rules.
     pub fn load(source: &RuleSource) -> Result<Self, RulesError> {
         let mut compiler = yara_x::Compiler::new();
-        match source {
-            RuleSource::Builtin => {
-                for (name, source) in builtin()? {
-                    add(&mut compiler, &name, &source)?;
-                }
-            }
-            RuleSource::External(files) => {
-                for file in files {
-                    add(&mut compiler, &file.name, &file.source)?;
-                }
-            }
+        let builtin = match source {
+            RuleSource::Builtin => builtin()?,
+            RuleSource::Signed(_) | RuleSource::External(_) => vec![],
+        };
+        let files = match source {
+            RuleSource::Builtin => &builtin,
+            RuleSource::Signed(files) | RuleSource::External(files) => files,
+        };
+        for file in files {
+            add(&mut compiler, file)?;
         }
         Ok(Self {
             rules: compiler.build(),
-            trusted: matches!(source, RuleSource::Builtin),
+            trusted: !matches!(source, RuleSource::External(_)),
         })
     }
 
     /// Rules already compiled and serialized by the same version of YARA-X.
     ///
     /// The package must come from a trusted place: the engine does not defend
-    /// itself against a package crafted to attack it. No command uses this yet,
-    /// only the benchmarks; signed packages come with rule updates.
+    /// itself against a package crafted to attack it. Only the benchmarks use
+    /// this.
     pub fn from_package(package: &[u8]) -> Result<Self, RulesError> {
         Ok(Self {
             rules: yara_x::Rules::deserialize(package)
@@ -140,7 +141,7 @@ impl RuleSet {
         self.len() == 0
     }
 
-    /// Only a built-in rule can be a proof. The others give hints, whatever
+    /// Only a rule of the project can be a proof. The others give hints, whatever
     /// their metadata claims.
     fn strength(&self, rule: &yara_x::Rule<'_, '_>) -> Strength {
         if self.trusted && text(rule, "strength").as_deref() == Some("proof") {
@@ -151,21 +152,26 @@ impl RuleSet {
     }
 }
 
-/// Built-in rules, as `(file name, source)`.
-fn builtin() -> Result<Vec<(String, String)>, RulesError> {
+/// The rules shipped with Malyx.
+pub fn builtin() -> Result<Vec<RuleFile>, RulesError> {
     let bytes = miniz_oxide::inflate::decompress_to_vec(BUILTIN)
         .map_err(|e| RulesError::Package(e.to_string()))?;
-    serde_json::from_slice(&bytes).map_err(|e| RulesError::Package(e.to_string()))
+    let files: Vec<(String, String)> =
+        serde_json::from_slice(&bytes).map_err(|e| RulesError::Package(e.to_string()))?;
+    let files = files.into_iter();
+    Ok(files
+        .map(|(name, source)| RuleFile { name, source })
+        .collect())
 }
 
-fn add(compiler: &mut yara_x::Compiler<'_>, origin: &str, source: &str) -> Result<(), RulesError> {
+fn add(compiler: &mut yara_x::Compiler<'_>, file: &RuleFile) -> Result<(), RulesError> {
     // Two files may use the same rule name.
-    compiler.new_namespace(origin);
+    compiler.new_namespace(&file.name);
     compiler
-        .add_source(source)
+        .add_source(file.source.as_str())
         .map(|_| ())
         .map_err(|e| RulesError::Invalid {
-            origin: origin.to_owned(),
+            origin: file.name.clone(),
             message: e.to_string(),
         })
 }
@@ -274,7 +280,11 @@ mod tests {
             .filter(|name| name.ends_with(".yar"))
             .collect();
         on_disk.sort();
-        let shipped: Vec<String> = builtin().unwrap().into_iter().map(|(n, _)| n).collect();
+        let shipped: Vec<String> = builtin()
+            .unwrap()
+            .into_iter()
+            .map(|file| file.name)
+            .collect();
         assert_eq!(on_disk, shipped);
         assert!(!RuleSet::load(&RuleSource::Builtin).unwrap().is_empty());
     }

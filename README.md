@@ -55,7 +55,10 @@ NEEDS REVIEW    Downloads/photo.jpg
   and start no program. `malyx self-test` checks it on your computer.
 - **Light.** Under 200 MB of memory with 5,000 rules, even for a 2 GB file or a big
   archive ([measures and method](docs/benchmarks.md)).
-- **Private.** Everything happens on your computer, and nothing is ever sent.
+- **Private.** Everything happens on your computer, and nothing about you or your files is
+  ever sent. Only `malyx update` uses the network, to download one file.
+- **Signed updates.** New rules and known malware can only come from the project. A modified
+  or older update is refused ([how](docs/updates.md)). The first one is not published yet.
 
 ## Try it
 
@@ -89,7 +92,7 @@ since.
 |---:|---|
 | 0 | No threat found |
 | 1 | Malicious |
-| 2 | Wrong command, rules or list that cannot be loaded, or isolation that does not work |
+| 2 | Wrong command, rules, list or update that cannot be loaded, or isolation that does not work |
 | 3 | Needs review |
 | 4 | Incomplete analysis |
 
@@ -99,7 +102,7 @@ since.
 |---|---|---|
 | 0 | New foundation, honest verdicts, memory measured | Done |
 | 1 | 4.0 alpha: first rules, isolated scan process, Windows signatures | Done |
-| 2 | 4.0 beta: archives, Office, PDF, scripts and known malware fingerprints (done), signed updates | In progress |
+| 2 | 4.0 beta: archives, Office, PDF, scripts, known malware fingerprints and signed updates (done), first list of known malware | In progress |
 | 3 | 4.0: application, watched folders, quarantine | |
 | 4 | 5.0: blocking before execution, without a kernel driver | |
 | 5 | 6.0: full antivirus, if the project gathers enough maintainers | |
@@ -110,6 +113,7 @@ Until milestone 5, Malyx is a complement to your antivirus, not a replacement.
 
 - [Contributing](CONTRIBUTING.md): a rule is one file and two tests
 - [Architecture](docs/architecture.md)
+- [Updates](docs/updates.md)
 - [Reporting a vulnerability](SECURITY.md)
 
 Licensed under [Apache 2.0](LICENSE). Versions up to 3.0.0 remain under the MIT licence.

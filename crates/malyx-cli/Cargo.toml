@@ -21,12 +21,16 @@ clap.workspace = true
 malyx-core.workspace = true
 malyx-known.workspace = true
 malyx-rules.workspace = true
+malyx-update.workspace = true
 malyx-worker.workspace = true
 serde_json.workspace = true
 walkdir.workspace = true
 
 [dev-dependencies]
 cfb.workspace = true
+# Only the program built for the tests accepts the updates of the tests.
+malyx-update = { workspace = true, features = ["trial-key"] }
+minisign.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tempfile.workspace = true

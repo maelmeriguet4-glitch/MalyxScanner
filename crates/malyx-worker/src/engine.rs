@@ -51,14 +51,14 @@ pub struct Analysis {
 /// Analyses the content of files, one after another, with the same rules.
 pub struct Engine<'r> {
     matcher: Matcher<'r>,
-    known: &'r Known,
+    known: &'r [Known],
     limit: Duration,
 }
 
 impl<'r> Engine<'r> {
     /// Prepares the engine. `limit` is the time allowed for the rules and for
     /// opening containers, per file.
-    pub fn new(rules: &'r RuleSet, known: &'r Known, limit: Duration) -> Self {
+    pub fn new(rules: &'r RuleSet, known: &'r [Known], limit: Duration) -> Self {
         Self {
             matcher: Matcher::new(rules, limit),
             known,
@@ -79,9 +79,10 @@ impl<'r> Engine<'r> {
         let sha256 = Sha256::digest(bytes);
 
         let budget = Budget::new(self.limit);
-        // A long list takes the place of contents, so that the total stays the
+        // Long lists take the place of contents, so that the total stays the
         // same.
-        let _held = budget.hold(memory + self.known.as_bytes().len());
+        let known = self.known.iter().map(|list| list.as_bytes().len());
+        let _held = budget.hold(memory + known.sum::<usize>());
         let mut walk = Walk {
             matcher: &mut self.matcher,
             known: self.known,
@@ -124,7 +125,7 @@ impl<'r> Engine<'r> {
 /// The scan of one file and of everything inside.
 struct Walk<'a, 'r> {
     matcher: &'a mut Matcher<'r>,
-    known: &'a Known,
+    known: &'a [Known],
     budget: &'a Budget,
     /// Names of the containers that are open, then of the current file.
     path: Vec<String>,
@@ -173,14 +174,18 @@ impl Walk<'_, '_> {
         if bytes.len() < KNOWN {
             return;
         }
-        let Some(name) = self.known.find(sha256) else {
+        let mut found = self.known.iter().filter_map(|list| {
+            let name = list.find(sha256)?;
+            Some((name, list.is_trusted()))
+        });
+        let Some((name, trusted)) = found.next() else {
             return;
         };
         let name = match name {
             "" => String::new(),
             name => format!(": {name}"),
         };
-        let (strength, summary) = match self.known.is_trusted() {
+        let (strength, summary) = match trusted {
             true => (Strength::Proof, format!("Known malware{name}.")),
             false => (Strength::Hint, format!("In the list that you gave{name}.")),
         };
@@ -227,7 +232,7 @@ impl Visitor for Walk<'_, '_> {
     fn file(&mut self, name: &str, bytes: &[u8]) {
         self.files += 1;
         self.path.push(name.to_owned());
-        if !self.known.is_empty() {
+        if self.known.iter().any(|list| !list.is_empty()) {
             self.look_for(bytes, &Sha256::digest(bytes).into());
         }
         match malyx_formats::detect(Cursor::new(bytes)) {
@@ -340,10 +345,10 @@ mod tests {
     const RAR: &[u8] = b"Rar!\x1A\x07\x01\0";
 
     fn analyse(bytes: &[u8]) -> Analysis {
-        analyse_with(bytes, &Known::default())
+        analyse_with(bytes, &[])
     }
 
-    fn analyse_with(bytes: &[u8], known: &Known) -> Analysis {
+    fn analyse_with(bytes: &[u8], known: &[Known]) -> Analysis {
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(bytes).unwrap();
         file.rewind().unwrap();
@@ -373,7 +378,7 @@ mod tests {
             (true, Strength::Proof, "Known malware: Example."),
             (false, Strength::Hint, "In the list that you gave: Example."),
         ] {
-            let known = known.clone().trust(trusted);
+            let known = [known.clone().trust(trusted)];
             for (bytes, inside) in [(&harmful[..], None), (&archive, Some("a/b.txt"))] {
                 let found = analyse_with(bytes, &known).evidence;
                 assert_eq!(found.len(), 1);
@@ -383,7 +388,10 @@ mod tests {
                 assert_eq!(found[0].inside.as_deref(), inside);
             }
         }
-        assert_eq!(analyse_with(b"harmless", &known).evidence, []);
+        // A file in both lists is told once.
+        let both = [known.clone().trust(true), known];
+        assert_eq!(analyse_with(harmful, &both).evidence.len(), 1);
+        assert_eq!(analyse_with(b"harmless", &both).evidence, []);
     }
 
     #[test]
@@ -391,7 +399,10 @@ mod tests {
         let list = ["", "MZ", "0"].map(|text| hex(&Sha256::digest(text)));
         let known = Known::from_text(list.join("\n").as_bytes()).unwrap();
         for text in ["", "MZ", "0"] {
-            assert_eq!(analyse_with(text.as_bytes(), &known).evidence, []);
+            assert_eq!(
+                analyse_with(text.as_bytes(), std::slice::from_ref(&known)).evidence,
+                []
+            );
         }
     }
 
@@ -537,7 +548,7 @@ mod tests {
         // Opens normally, then fails at the first read.
         let file = File::open("/proc/self/mem").unwrap();
         let rules = RuleSet::load(&RuleSource::Builtin).unwrap();
-        let result = Engine::new(&rules, &Known::default(), LIMIT).analyse(&file, 0);
+        let result = Engine::new(&rules, &[], LIMIT).analyse(&file, 0);
         assert!(matches!(result, Err(Gap::Unreadable { .. })));
     }
 
@@ -555,7 +566,7 @@ mod tests {
         fs::write(&path, &bytes).unwrap();
 
         let rules = RuleSet::load(&RuleSource::from_folder(folder.path()).unwrap()).unwrap();
-        let analysis = Engine::new(&rules, &Known::default(), LIMIT)
+        let analysis = Engine::new(&rules, &[], LIMIT)
             .analyse(&File::open(&path).unwrap(), bytes.len() as u64)
             .unwrap();
         assert_eq!(analysis.evidence[0].id, "end_marker");

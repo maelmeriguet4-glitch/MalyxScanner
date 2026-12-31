@@ -1,2 +1,5 @@
 /target/
 /bench-data/
+# Never publish a key by accident.
+*.key
+/malyx.update

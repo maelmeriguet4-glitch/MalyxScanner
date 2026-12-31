@@ -19,7 +19,8 @@ A scanner opens files chosen by attackers. These are security problems:
 
 - a file that crashes, freezes or takes control of Malyx;
 - a file reported as "no threat found" although it was not fully analysed;
-- a file name or content that tampers with the terminal or a report.
+- a file name or content that tampers with the terminal or a report;
+- an update that is accepted although the project did not sign it.
 
 A missed threat or a false alert is a detection problem: open a normal issue.
 

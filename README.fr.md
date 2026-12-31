@@ -49,7 +49,12 @@ l'instant :
   utiliser le réseau, ni lancer de programme. `malyx self-test` le vérifie sur votre ordinateur.
 - **Léger.** Moins de 200 Mo de mémoire avec 5 000 règles, même pour un fichier de 2 Go
   ou une grosse archive ([mesures et méthode](docs/benchmarks.md)).
-- **Privé.** Tout se passe sur votre ordinateur, et rien n'est jamais envoyé.
+- **Privé.** Tout se passe sur votre ordinateur, et rien sur vous ou vos fichiers n'est
+  jamais envoyé. Seule la commande `malyx update` utilise le réseau, pour télécharger un
+  fichier.
+- **Mises à jour signées.** Les nouvelles règles et les malwares connus ne peuvent venir que
+  du projet. Une mise à jour modifiée ou plus ancienne est refusée
+  ([comment](docs/updates.md)). La première n'est pas encore publiée.
 
 ## Essayer
 
@@ -83,7 +88,7 @@ depuis.
 |---:|---|
 | 0 | Aucune menace trouvée |
 | 1 | Malveillant |
-| 2 | Commande incorrecte, règles ou liste impossibles à charger, ou isolation qui ne marche pas |
+| 2 | Commande incorrecte, règles, liste ou mise à jour impossibles à charger, ou isolation qui ne marche pas |
 | 3 | À vérifier |
 | 4 | Analyse incomplète |
 
@@ -93,7 +98,7 @@ depuis.
 |---|---|---|
 | 0 | Nouvelle base, verdicts honnêtes, mémoire mesurée | Fait |
 | 1 | 4.0 alpha : premières règles, analyse isolée, signatures Windows | Fait |
-| 2 | 4.0 bêta : archives, Office, PDF, scripts et empreintes de malwares (fait), mises à jour signées | En cours |
+| 2 | 4.0 bêta : archives, Office, PDF, scripts, empreintes de malwares et mises à jour signées (fait), première liste de malwares | En cours |
 | 3 | 4.0 : application, dossiers surveillés, quarantaine | |
 | 4 | 5.0 : blocage avant exécution, sans pilote noyau | |
 | 5 | 6.0 : antivirus complet, si le projet réunit assez de mainteneurs | |
@@ -104,6 +109,7 @@ Jusqu'au palier 5, Malyx complète votre antivirus, il ne le remplace pas.
 
 - [Contribuer](CONTRIBUTING.md) : une règle, c'est un fichier et deux tests
 - [Architecture](docs/architecture.md)
+- [Mises à jour](docs/updates.md)
 - [Signaler une faille](SECURITY.md)
 
 Ces documents sont en anglais, mais les tickets en français sont les bienvenus.

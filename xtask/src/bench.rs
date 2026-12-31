@@ -147,7 +147,7 @@ pub(crate) fn run_one(args: &OneArgs) -> anyhow::Result<()> {
     let rules = RuleSet::from_package(&fs::read(&args.package)?)?;
     let load_ms = start.elapsed().as_millis();
 
-    let known = Known::from_bytes(fs::read(&args.known)?)?;
+    let known = [Known::from_bytes(fs::read(&args.known)?)?];
     let mut engine = Engine::new(&rules, &known, Duration::from_secs(600));
     let file = File::open(&args.file)?;
     let size = file.metadata()?.len();
