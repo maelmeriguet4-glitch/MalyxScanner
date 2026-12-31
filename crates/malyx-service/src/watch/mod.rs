@@ -133,6 +133,9 @@ const PACE: Pace = Pace {
     is_deaf: false,
 };
 
+/// When more files are waiting, scripts are not scanned twice.
+const EARLY_LIMIT: usize = 100;
+
 /// Longest time between two comparisons, whatever the size of the folder.
 const COMPARE_LIMIT: Duration = Duration::from_secs(3600);
 
@@ -273,6 +276,10 @@ struct Pending {
     /// `None` if it just arrived. All those that arrive together get the same time,
     /// so that programs can come first.
     next: Option<Instant>,
+    /// For a script, time of the scan that does not wait until it is complete.
+    early: Option<Instant>,
+    /// There is no such scan before this time.
+    rest: Instant,
 }
 
 /// A file to scan.
@@ -325,8 +332,11 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
             }
             self.check_folders();
             self.sort_pending();
-            let next = self.programs.pop_front();
-            if let Some(file) = next.or_else(|| self.ready.pop_front()) {
+            if let Some(file) = self.programs.pop_front() {
+                self.finish(file);
+            } else if self.scan_early() {
+                // The next turn may bring a program.
+            } else if let Some(file) = self.ready.pop_front() {
                 self.finish(file);
             } else {
                 self.save(false);
@@ -346,7 +356,10 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
             [Some(folder.next_check), save].into_iter().flatten()
         });
         let now = Instant::now();
-        let files = self.pending.values().map(|file| file.next.unwrap_or(now));
+        let files = self.pending.values().map(|file| {
+            let next = file.next.unwrap_or(now);
+            file.early.map_or(next, |early| early.min(next))
+        });
         files
             .chain(folders)
             .min()
@@ -619,17 +632,61 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
             system.number(&path)
         });
         let now = Instant::now();
+        let is_script = is_script(&path);
         let file = self.pending.entry(path).or_insert(Pending {
             state,
             number,
             first: now,
             changed: now,
             next: None,
+            early: None,
+            rest: now,
         });
         if file.state != state {
             file.state = state;
             file.changed = now;
         }
+        if is_script {
+            file.early = Some(file.rest);
+        }
+    }
+
+    /// Scans a script that just arrived: Windows cannot prevent its start. Only a
+    /// proof counts now, the other results are given when the file is complete.
+    /// Returns `false` if there was nothing to do.
+    fn scan_early(&mut self) -> bool {
+        let now = Instant::now();
+        let is_due = |file: &Pending| file.early.is_some_and(|early| early <= now);
+        if self.pending.len() > EARLY_LIMIT {
+            self.pending.values_mut().for_each(|file| file.early = None);
+            return false;
+        }
+        let Some((path, file)) = self.pending.iter_mut().find(|(_, file)| is_due(file)) else {
+            return false;
+        };
+        let report = (self.scan)(path);
+        // A big file that is still being written must not keep the computer busy.
+        file.rest = Instant::now() + (now.elapsed() * 10).max(self.pace.quiet / 10);
+        file.early = None;
+        if report.verdict() == Verdict::Malicious
+            && let Some(state) = look(path)
+        {
+            // It cannot be moved yet.
+            if malyx_sys::is_being_written(path) {
+                file.early = Some(file.rest);
+                return true;
+            }
+            let path = path.clone();
+            let number = file.number;
+            self.pending.remove(&path);
+            self.programs.push_front(Ready {
+                path,
+                state,
+                number,
+                is_final: false,
+            });
+        }
+        true
     }
 
     /// Finds the files that are complete.
@@ -834,8 +891,22 @@ fn is_program(path: &Path) -> bool {
     const ENDS: [&str; 10] = [
         "exe", "com", "scr", "pif", "bat", "cmd", "dll", "cpl", "ocx", "drv",
     ];
+    has_end(path, &ENDS)
+}
+
+/// Another program reads these files and does what they say, so nothing can hold
+/// them on Windows.
+fn is_script(path: &Path) -> bool {
+    const ENDS: [&str; 20] = [
+        "bat", "chm", "cmd", "hta", "inf", "jar", "js", "jse", "lnk", "msi", "msp", "ps1", "py",
+        "pyw", "reg", "url", "vbe", "vbs", "wsf", "wsh",
+    ];
+    has_end(path, &ENDS)
+}
+
+fn has_end(path: &Path, ends: &[&str]) -> bool {
     let end = path.extension().and_then(|end| end.to_str());
-    end.is_some_and(|end| ENDS.iter().any(|one| end.eq_ignore_ascii_case(one)))
+    end.is_some_and(|end| ends.iter().any(|one| end.eq_ignore_ascii_case(one)))
 }
 
 fn is_unreadable(report: &Report) -> bool {

@@ -49,6 +49,26 @@ $file = "$env:TEMP\a.com"
 & "$folder\malyx.exe" scan $file
 Check "scan" ($LASTEXITCODE -eq 1)
 
+# Windows cannot hold a script, so a malicious one must go away at once.
+$log = "$env:TEMP\malyx-watch.txt"
+$watch = Start-Process "$folder\malyx.exe" "watch --quarantine `"$watched`"" `
+    -PassThru -NoNewWindow -RedirectStandardOutput $log
+WaitFor "watch" { (Get-Content $log -Raw) -match "Watching" }
+foreach ($end in "txt", "js", "vbs", "msi") {
+    $times = foreach ($i in 1..5) {
+        # Browsers rename the file at the end too.
+        [IO.File]::WriteAllText("$env:TEMP\new", $content + (" " * $i))
+        [IO.File]::Move("$env:TEMP\new", "$watched\$i.$end")
+        $time = [Diagnostics.Stopwatch]::StartNew()
+        while ([IO.File]::Exists("$watched\$i.$end") -and $time.Elapsed.TotalSeconds -lt 20) { }
+        [int]$time.ElapsedMilliseconds
+    }
+    Check "a malicious .$end stays $($times -join ', ') ms" (-not (Test-Path "$watched\*.$end"))
+    if ($end -ne "txt") { Check "less than the others" (($times | Sort-Object)[2] -lt 400) }
+}
+Stop-Process $watch
+$watch.WaitForExit()
+
 # A user who turned the protection on.
 New-Item -ItemType Directory -Force $data | Out-Null
 $settings = @{ watch = $true; folders = @("$watched"); quarantine = $true; language = $null }

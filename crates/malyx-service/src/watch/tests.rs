@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use malyx_core::{Coverage, Evidence, Strength};
@@ -639,6 +640,69 @@ fn programs_come_first() {
     }
     let programs: Vec<_> = order.iter().map(|path| is_program(path)).collect();
     assert_eq!(programs, [true, true, false], "{order:?}");
+    fs::create_dir(other.path()).unwrap();
+}
+
+/// Windows cannot prevent the start of a script that another program reads.
+#[test]
+fn a_malicious_script_goes_away_before_it_is_complete() {
+    let place = Place::new();
+    let options = Options {
+        quarantine: Some(place.quarantine()),
+        ..place.options()
+    };
+    let slow = Pace {
+        quiet: Duration::from_secs(5),
+        ..FAST
+    };
+    let (watch, events) = start(options, slow, scan);
+    watch.set_folders(vec![place.downloads.path().into()]);
+    watched(&events, place.downloads.path());
+
+    let time = Instant::now();
+    // The others wait: they are held, or do nothing by themselves.
+    for name in ["good.js", "bad.exe", "bad.txt"] {
+        let is_bad = name.starts_with("bad");
+        place.write(name, if is_bad { "MALWARE" } else { "hello" });
+    }
+    for name in ["bad.js", "BAD.VBS", "bad.msi"] {
+        let path = place.write(name, "MALWARE");
+        scanned(&events, &path).unwrap().unwrap();
+        assert!(!path.exists());
+    }
+    // The browser still writes in it.
+    let path = place.path("open.js");
+    let mut file = fs::File::create(&path).unwrap();
+    file.write_all(b"MALWARE").unwrap();
+    nothing_more(&events);
+    drop(file);
+    scanned(&events, &path).unwrap().unwrap();
+    assert!(time.elapsed() < slow.quiet, "{:?}", time.elapsed());
+}
+
+/// Otherwise, a folder with thousands of them would take twice as long.
+#[test]
+fn many_scripts_are_scanned_once() {
+    let place = Place::new();
+    let other = tempfile::tempdir().unwrap();
+    for number in 0..300 {
+        fs::write(other.path().join(format!("{number}.js")), "hello").unwrap();
+    }
+    let count = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&count);
+    let (watch, events) = start(place.options(), FAST, move |path| {
+        counter.fetch_add(1, Ordering::Relaxed);
+        scan(path)
+    });
+    watch.set_folders(vec![place.downloads.path().into()]);
+    watched(&events, place.downloads.path());
+    fs::rename(other.path(), place.path("all")).unwrap();
+    for _ in 0..300 {
+        let event = events.recv_timeout(LONG).unwrap();
+        assert!(matches!(event, Event::Scanned { .. }), "{event:?}");
+    }
+    nothing_more(&events);
+    assert_eq!(count.load(Ordering::Relaxed), 300);
     fs::create_dir(other.path()).unwrap();
 }
 
