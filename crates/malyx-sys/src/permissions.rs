@@ -60,40 +60,38 @@ fn is_held(entry: &[u8], kind: Kind) -> bool {
 /// Nobody can start this file, or what will be created in this folder. `None` if
 /// this is already so.
 pub(crate) fn held(permissions: &[u8], kind: Kind) -> Result<Option<Vec<u8>>, &'static str> {
-    let permissions = Permissions::read(permissions)?;
-    let entries = permissions.entries()?;
-    if entries.iter().any(|one| is_held(one, kind)) {
-        return Ok(None);
-    }
-    let mut all = entries.to_vec();
-    match kind {
-        // Refusals come first.
-        Kind::Folder => {
-            let new = refusal(HELD, TO_FILES | NOT_HERE);
-            all.insert(0, &new);
-            permissions.write(&all).map(Some)
-        }
-        // As if the folder had given it: after those of the file itself.
-        Kind::File => {
-            let new = refusal(HELD, RECEIVED);
-            let received = entries.iter().position(|one| one[1] & RECEIVED != 0);
-            all.insert(received.unwrap_or(entries.len()), &new);
-            permissions.write(&all).map(Some)
-        }
-    }
+    let new = match kind {
+        Kind::File => refusal(HELD, 0),
+        Kind::Folder => refusal(HELD, TO_FILES | NOT_HERE),
+    };
+    put_first(permissions, &new, |one| is_held(one, kind))
 }
 
 /// Nobody can start this file, even after [`allowed`]. `None` if this is already
 /// so.
 pub(crate) fn refused(permissions: &[u8]) -> Result<Option<Vec<u8>>, &'static str> {
-    let permissions = Permissions::read(permissions)?;
     let new = refusal(START_IT, 0);
+    let without = allowed(permissions, Kind::File)?;
+    put_first(without.as_deref().unwrap_or(permissions), &new, |one| {
+        one == new
+    })
+}
+
+/// Adds this refusal, unless there is already one like it that counts: Windows
+/// reads the list in order, and stops at the first entry that answers.
+fn put_first(
+    permissions: &[u8],
+    new: &[u8],
+    is_like: impl Fn(&[u8]) -> bool,
+) -> Result<Option<Vec<u8>>, &'static str> {
+    let permissions = Permissions::read(permissions)?;
     let entries = permissions.entries()?;
-    if entries.contains(&new.as_slice()) {
+    let mut first = entries.iter().take_while(|one| one[0] == DENIED);
+    if first.any(|one| is_like(one)) {
         return Ok(None);
     }
-    let mut all = vec![new.as_slice()];
-    all.extend(entries.iter().filter(|one| !is_held(one, Kind::File)));
+    let mut all = vec![new];
+    all.extend(entries.iter().filter(|one| !is_like(one)));
     permissions.write(&all).map(Some)
 }
 
@@ -252,10 +250,7 @@ mod tests {
         let own = refusal(START_IT, 0x02);
         let before = permissions(AUTO_INHERITED, &[&own, OTHER, OTHER]);
         let during = held(&before, Kind::File).unwrap().unwrap();
-        assert_eq!(
-            entries(&during),
-            [&own, &refusal(HELD, RECEIVED), OTHER, OTHER]
-        );
+        assert_eq!(entries(&during), [&refusal(HELD, 0), &own, OTHER, OTHER]);
         assert_eq!(held(&during, Kind::File).unwrap(), None);
         assert_eq!(allowed(&during, Kind::File).unwrap(), Some(before));
 
@@ -263,6 +258,21 @@ mod tests {
         assert_eq!(entries(&after), [&refusal(START_IT, 0), &own, OTHER, OTHER]);
         assert_eq!(refused(&after).unwrap(), None);
         assert_eq!(allowed(&after, Kind::File).unwrap(), None);
+    }
+
+    /// Such a file comes from elsewhere, or was created with its own permissions.
+    #[test]
+    fn a_refusal_that_comes_too_late_is_moved() {
+        for flags in [0, RECEIVED] {
+            let late = permissions(0, &[OTHER, &refusal(HELD, flags), OTHER]);
+            let after = held(&late, Kind::File).unwrap().unwrap();
+            assert_eq!(entries(&after), [&refusal(HELD, 0), OTHER, OTHER]);
+        }
+        let late = permissions(0, &[OTHER, &refusal(START_IT, 0)]);
+        let after = refused(&late).unwrap().unwrap();
+        assert_eq!(entries(&after), [&refusal(START_IT, 0), OTHER]);
+        let others = [&refusal(START_IT, 2), &refusal(HELD, RECEIVED), OTHER];
+        assert_eq!(held(&permissions(0, &others), Kind::File).unwrap(), None);
     }
 
     #[test]
