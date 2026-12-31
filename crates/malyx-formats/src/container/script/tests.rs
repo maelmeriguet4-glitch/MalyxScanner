@@ -310,6 +310,9 @@ fn ordinary_scripts_have_nothing_to_decode() {
         "Sub Main()\n  Set s = CreateObject(\"WScript.Shell\")\n  s.Popup \"Hello \" & name\nEnd Sub\n",
         "Dear friend, here is a \"text\" that is not a script (at all) & more.",
         "[1, 2, 3]",
+        // Loops in the pages of a manual, where an apostrophe hides a bracket.
+        &"Try 1..9 | ForEach-Object { Start-Job { it's\n} } Invoke-Expression\n".repeat(50),
+        "1..99999999 | ForEach-Object { Start-Job { Start-Sleep 1 } } # Invoke-Expression",
     ] {
         let seen = open(script.as_bytes());
         assert_eq!(seen.files, [], "{script}");
@@ -390,6 +393,8 @@ fn hostile_scripts_neither_stop_nor_slow_the_program() {
         format!("eval('a'{})", many(".split", 100_000)),
         format!("eval({})", many("a=", 100_000)),
         format!("iex {}", many("$a+=", 100_000)),
+        format!("iex {}", many("1..9 | % { ", 100_000)),
+        format!("iex 1; {}", many("foreach ($a in 1..9) { ", 50_000)),
         // Many times the same work
         many("var \"", 200_000),
         many("eval(/", 200_000),

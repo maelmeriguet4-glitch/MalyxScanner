@@ -18,6 +18,9 @@ use super::value::{Node, Value};
 /// those that it hides.
 const DEPTH: usize = 64;
 
+/// A loop over numbers is given up if it does nothing useful this many times.
+const IDLE: usize = 3;
+
 /// Lists inside lists.
 const NESTED: usize = 4;
 
@@ -137,6 +140,8 @@ pub(super) struct Folder<'a, 's, 'b> {
     /// Variable that is being set. Its old value can be reused without a copy.
     target: Option<String>,
     found: Vec<Replacement>,
+    /// Counts the texts that were worked out and the variables that were set.
+    activity: usize,
     pub(super) shared: &'s Shared<'b>,
     level: usize,
     /// A comma makes a list (PowerShell), and does not separate arguments.
@@ -167,6 +172,7 @@ impl<'a, 's, 'b> Folder<'a, 's, 'b> {
             kinds: [0; 64],
             target: None,
             found: vec![],
+            activity: 0,
             shared,
             level,
             commas: true,
@@ -1144,6 +1150,7 @@ impl<'a, 's, 'b> Folder<'a, 's, 'b> {
         let Value::Name(start, end) = left.value else {
             return left;
         };
+        self.activity += 1;
         let name = self.name(start, end).into_owned();
         let (index, bit) = kind(name.as_bytes());
         self.kinds[index] |= bit;
@@ -1226,7 +1233,9 @@ impl<'a, 's, 'b> Folder<'a, 's, 'b> {
         if !self.is('{') {
             return self.unknown(vec![left], start, mark);
         }
-        let body = self.block();
+        let Some(body) = self.block() else {
+            return self.unknown(vec![left], start, mark);
+        };
         let result = self.repeat(&left, "$_", body);
         match result {
             Some(value) => {
@@ -1255,28 +1264,36 @@ impl<'a, 's, 'b> Folder<'a, 's, 'b> {
             return self.unknown(vec![list], start, mark);
         }
         self.advance();
-        if self.is('{') && list.is_list() {
-            let body = self.block();
+        if self.is('{')
+            && list.is_list()
+            && let Some(body) = self.block()
+        {
             self.repeat(&list, &variable, body);
         }
         self.unknown(vec![list], start, mark)
     }
 
-    /// Reads `{...}` and returns the positions between the brackets.
-    fn block(&mut self) -> (u32, u32) {
+    /// Reads `{...}` and returns the positions between the brackets. Nothing is
+    /// read if there is no end, as in an ordinary text with a piece of script.
+    fn block(&mut self) -> Option<(u32, u32)> {
+        let back = (self.lexer.clone(), self.token, self.before);
         let start = self.token.end;
         let mut open = 0_usize;
         loop {
             match self.token.kind {
                 Kind::Sign('{') => open += 1,
                 Kind::Sign('}') => open -= 1,
-                Kind::End => return (start, self.token.start),
+                Kind::End => {
+                    self.shared.again((self.token.start - start) as usize);
+                    (self.lexer, self.token, self.before) = back;
+                    return None;
+                }
                 _ => {}
             }
             let end = self.token.start;
             self.advance();
             if open == 0 {
-                return (start, end);
+                return Some((start, end));
             }
         }
     }
@@ -1289,8 +1306,11 @@ impl<'a, 's, 'b> Folder<'a, 's, 'b> {
         let mut letters = String::new();
         let mut texts = vec![];
         let old = self.variables.remove(variable);
+        let has_numbers = matches!(list.value, Value::Numbers(_));
+        let mut idle = 0;
         for index in 0..count {
             let item = self.item(list, index)?;
+            let activity = self.activity;
             self.set_variable(variable, item);
             let result = self.read_again(body);
             if self.shared.is_over() || !self.shared.grow(8) {
@@ -1302,8 +1322,15 @@ impl<'a, 's, 'b> Folder<'a, 's, 'b> {
                 _ => {
                     if let Some(text) = self.text(&result) {
                         texts.push(plain(Value::Text(text)))
+                    } else if has_numbers && self.activity == activity {
+                        idle += 1;
                     }
                 }
+            }
+            // An ordinary loop has nothing to decode. Another number changes
+            // nothing about it.
+            if idle == IDLE && index + 1 == IDLE {
+                break;
             }
         }
         self.variables.remove(variable);
@@ -1421,6 +1448,7 @@ impl<'a, 's, 'b> Folder<'a, 's, 'b> {
             None => Rc::unwrap_or_clone(text).into_bytes(),
         };
         self.shared.look_for_words(&text, self.language, decoded);
+        self.activity += 1;
         self.found.push(Replacement {
             start,
             end,

@@ -160,19 +160,16 @@ some of which are not compatible with ours, so they are not included here.
 
 **Question:** does Malyx accuse harmless software?
 
-**Answer: not once in 391,668 files, nor in the 1,207,317 files found inside them.** CI repeats
-this for every change, with a smaller set of documents and without the packages. It fails if a single file is called
-malicious, or if more than 0.5 % need a review.
+**Answer: not once in 391,308 files, nor in the 1,207,041 files found inside them.** CI repeats
+this for every change, with a smaller set of documents and without the packages. It fails
+if a single file is called malicious, or if more than 0.5 % need a review.
 
-| December 2026 | Files | Files inside | Malicious | To review | Incomplete |
+| 31 December 2026 | Files | Files inside | Malicious | To review | Incomplete |
 |---|---:|---:|---:|---:|---:|
-| Windows: System32, Git, PowerShell, Windows Kits | 43,292 | 517,885 | 0 | 0 | 72 |
-| Linux: `/usr/bin`, `/usr/lib`, `/usr/share`, `/etc` | 199,984 | 536,949 | 0 | 0 | 32 |
+| Windows: System32, Git, PowerShell, Windows Kits | 43,287 | 517,885 | 0 | 0 | 79 |
+| Linux: `/usr/bin`, `/usr/lib`, `/usr/share`, `/etc` | 199,629 | 536,673 | 0 | 0 | 31 |
 | Documents: test files of Apache POI, PDFBox and Tika, and of 29 Python libraries | 16,620 | 70,607 | 0 | 3 | 154 |
 | Packages with many scripts, from npm, NuGet and PyPI | 131,772 | 81,876 | 0 | 4 | 12 |
-
-The files of Windows were counted on 30 December, with 23 rules, and the others on
-31 December, with 28.
 
 The three documents to review do hold a program or a shortcut: the answer is right. The
 four files to review in the packages are two Python scripts, each counted alone and in its
@@ -183,7 +180,7 @@ and starts it, to install a tool.
 archives were opened, there were 1,535 of them on Windows and 16,606 on Linux. Many of the
 154 documents were damaged or locked on purpose by the authors of these tests.
 
-On Windows, 11,440 programs have a valid signature, 1,020 have none, and 6 have one that
+On Windows, 11,439 programs have a valid signature, 1,020 have none, and 6 have one that
 Windows does not trust.
 
 This says nothing about how much malware is found. With 28 rules, that is very little.
