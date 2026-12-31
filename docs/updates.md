@@ -28,8 +28,9 @@ nothing about the computer, the user or the files.
 
 ## For the maintainer
 
-**State on 31 December 2026: no real key exists yet, so every version refuses all updates.**
-The tests use a key that is public, and that a normal build does not know: CI checks it.
+**State on 31 December 2026: Malyx knows the first key, and no update is published yet.**
+The tests use another key, which is public, and that a normal build does not know: CI checks
+it.
 
 ### Once: create the key
 
@@ -37,8 +38,9 @@ The tests use a key that is public, and that a normal build does not know: CI ch
 cargo xtask new-key "$HOME/malyx.key"
 ```
 
-It asks for a password, and writes the secret key in your personal folder. Copy the file to
-a USB stick. Never put it in this repository, in CI or in a message.
+The first time, Rust builds the tools, which takes several minutes. Then the command asks for
+a password twice, without showing what you type, and writes the secret key in your personal
+folder. Copy the file to a USB stick. Never put it in this repository, in CI or in a message.
 
 It also displays the public key. Add it to the list `KEYS` in
 `crates/malyx-update/src/lib.rs`. Only the versions built after that accept updates.

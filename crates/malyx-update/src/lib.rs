@@ -33,6 +33,7 @@ pub use date::date;
 /// Two are useful: if the first secret key is lost or stolen, a new version of
 /// Malyx can remove it while updates continue with the second.
 const KEYS: &[&str] = &[
+    "RWSoqdG5YNnuAYYjkh9TfpiyVnAWIzic7KfvKddC2kDPd8gfE7C5HNcm",
     #[cfg(feature = "trial-key")]
     trial::PUBLIC,
 ];
@@ -47,9 +48,6 @@ const DESCRIPTION: usize = 64 * 1024 * 1024;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum UpdateError {
-    /// This version of Malyx was built without any key.
-    #[error("this version of Malyx has no key to check updates yet")]
-    NoKey,
     /// The start or the end of the file is not the expected one.
     #[error("this is not an update, or it needs a newer version of Malyx")]
     Format,
@@ -111,23 +109,12 @@ impl Update {
         Ok(content)
     }
 
-    /// Tells if this version of Malyx has a key to check updates.
-    pub fn can_be_checked() -> Result<(), UpdateError> {
-        match KEYS {
-            [] => Err(UpdateError::NoKey),
-            _ => Ok(()),
-        }
-    }
-
     /// Checks who signed an update, then reads it.
     pub fn open(bytes: Vec<u8>) -> Result<Self, UpdateError> {
         Self::open_with(bytes, KEYS)
     }
 
     fn open_with(mut bytes: Vec<u8>, keys: &[&str]) -> Result<Self, UpdateError> {
-        if keys.is_empty() {
-            return Err(UpdateError::NoKey);
-        }
         let end = signed_size(&bytes).ok_or(UpdateError::Format)?;
         let (content, rest) = bytes.split_at(end);
         let signature = std::str::from_utf8(&rest[..rest.len() - 2]);
@@ -275,7 +262,7 @@ mod tests {
         let keys = keys();
         let bytes = signed(update().pack().unwrap(), &keys);
         let error = Update::open_with(bytes, &[]).err().unwrap();
-        assert!(matches!(error, UpdateError::NoKey), "{error}");
+        assert!(matches!(error, UpdateError::Signature), "{error}");
     }
 
     #[test]

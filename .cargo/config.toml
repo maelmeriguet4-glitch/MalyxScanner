@@ -1,5 +1,5 @@
 [alias]
-xtask = "run --release --quiet --package xtask --"
+xtask = "run --release --package xtask --"
 
 # Windows programs hold the C library instead of looking for it on the computer:
 # the isolated process can only read the files of Windows itself.
