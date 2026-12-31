@@ -15,6 +15,8 @@ pub struct Settings {
     pub folders: Vec<PathBuf>,
     /// The watch puts malicious files in quarantine.
     pub quarantine: bool,
+    /// Nobody can start a file that arrives before the end of its scan.
+    pub hold: bool,
     /// Language of the application, such as `fr`. `None` follows the computer.
     pub language: Option<String>,
     /// Colours of the application, `light` or `dark`. `None` follows the computer.
@@ -27,6 +29,7 @@ impl Default for Settings {
             watch: false,
             folders: crate::downloads().into_iter().collect(),
             quarantine: true,
+            hold: true,
             language: None,
             theme: None,
         }
@@ -74,6 +77,7 @@ mod tests {
             watch: true,
             folders: vec!["a".into(), "é b".into()],
             quarantine: false,
+            hold: false,
             language: Some("fr".into()),
             theme: Some("dark".into()),
         };

@@ -127,6 +127,11 @@ texts! {
     watched: "Watched", "Surveillé";
     not_watched: "Not watched for now", "Pas surveillé pour l'instant";
     paused: "Waits until protection is on", "En attente de la protection";
+    blocking: "Blocking", "Blocage";
+    hold: "New files cannot be started before the end of their scan", "Les nouveaux fichiers ne démarrent pas avant la fin de leur analyse";
+    hold_means: "If you open a new program too early, Windows says that you do not have the permission: try again a few seconds later.", "Si vous ouvrez un nouveau programme trop tôt, Windows dit que vous n'avez pas l'autorisation : réessayez quelques secondes plus tard.";
+    held: "Watched, and nothing new starts before its scan", "Surveillé, et rien de nouveau ne démarre avant son analyse";
+    not_held: "Watched, but this drive cannot prevent new files from starting", "Surveillé, mais ce disque ne peut pas empêcher les nouveaux fichiers de démarrer";
     slow: "Watched, but with a delay of a few seconds", "Surveillé, mais avec quelques secondes de retard";
     no_folder: "No folder is watched yet. Add one, such as your downloads.", "Aucun dossier n'est encore surveillé. Ajoutez-en un, comme vos téléchargements.";
     automatic: "Put malicious files in quarantine by itself", "Mettre tout seul les fichiers malveillants en quarantaine";

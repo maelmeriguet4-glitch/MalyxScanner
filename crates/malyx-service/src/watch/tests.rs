@@ -62,7 +62,12 @@ impl Place {
             quarantine: None,
             memory: Some(self.data.path().join("watched")),
             history: Some(History::new(self.data.path().join("history.jsonl"))),
+            hold: Some(self.quarantine()),
         }
+    }
+
+    fn quarantine(&self) -> Quarantine {
+        Quarantine::new(self.data.path().join("quarantine"))
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -89,11 +94,21 @@ fn start(
     pace: Pace,
     scan: impl FnMut(&Path) -> Report + Send + 'static,
 ) -> (Watch, Receiver<Event>) {
+    start_with(options, pace, None, scan)
+}
+
+fn start_with(
+    options: Options,
+    pace: Pace,
+    system: Option<Box<dyn Hold>>,
+    scan: impl FnMut(&Path) -> Report + Send + 'static,
+) -> (Watch, Receiver<Event>) {
     let (sender, events) = mpsc::channel();
     let tell = move |event| {
         let _ = sender.send(event);
     };
-    (Watch::with_pace(scan, options, pace, tell).unwrap(), events)
+    let watch = Watch::with_pace(scan, options, pace, system, tell);
+    (watch.unwrap(), events)
 }
 
 /// The next event must be the start of the watch of this folder. Returns the
@@ -105,6 +120,7 @@ fn watched(events: &Receiver<Event>, expected: &Path) -> (usize, usize) {
             already_there,
             waiting,
             slow: None,
+            not_held: None,
         } if folder == expected => (already_there, waiting),
         other => panic!("{other:?}"),
     }
@@ -410,6 +426,7 @@ fn the_watch_does_not_react_to_itself_forever() {
         memory: Some(place.path("watched")),
         history: Some(History::new(place.path("history.jsonl"))),
         quarantine: Some(Quarantine::new(place.path("quarantine"))),
+        hold: None,
     };
     let (watch, events) = start(options, FAST, scan);
     watch.set_folders(vec![place.downloads.path().into()]);
@@ -464,4 +481,182 @@ fn a_folder_inside_another_one_is_watched_once() {
     fs::write(inside.join("file"), "content").unwrap();
     scanned(&events, &inside.join("file"));
     nothing_more(&events);
+}
+
+/// Plays the part of Windows, but nothing is given to new files.
+#[derive(Clone, Default)]
+struct Trial {
+    places: Arc<std::sync::Mutex<HashMap<PathBuf, &'static str>>>,
+    moved: Arc<std::sync::Mutex<Option<PathBuf>>>,
+}
+
+impl Trial {
+    fn state(&self, place: &Path) -> &'static str {
+        let places = self.places.lock().unwrap();
+        places.get(place).copied().unwrap_or("free")
+    }
+}
+
+impl Hold for Trial {
+    fn hold(&self, place: &Path) -> std::io::Result<()> {
+        let mut places = self.places.lock().unwrap();
+        places.entry(place.into()).or_insert("held");
+        Ok(())
+    }
+
+    fn allow(&self, place: &Path) -> std::io::Result<bool> {
+        let mut places = self.places.lock().unwrap();
+        let is_held = places.get(place) == Some(&"held");
+        if is_held {
+            places.remove(place);
+        }
+        Ok(is_held)
+    }
+
+    fn refuse(&self, file: &Path) -> std::io::Result<()> {
+        self.places.lock().unwrap().insert(file.into(), "refused");
+        Ok(())
+    }
+
+    fn number(&self, _: &Path) -> std::io::Result<u64> {
+        Ok(7)
+    }
+
+    fn find(&self, _: &Path, number: u64) -> std::io::Result<PathBuf> {
+        assert_eq!(number, 7);
+        let moved = self.moved.lock().unwrap().clone();
+        moved.ok_or(std::io::ErrorKind::NotFound.into())
+    }
+}
+
+#[test]
+fn nothing_starts_before_its_scan() {
+    let place = Place::new();
+    let old = place.write("old", "before");
+    let system = Trial::default();
+    let during = system.clone();
+    let looked = move |path: &Path| {
+        assert_eq!(during.state(path), "held", "{}", path.display());
+        scan(path)
+    };
+    let hold = Some(Box::new(system.clone()) as _);
+    let (watch, events) = start_with(place.options(), FAST, hold, looked);
+    let root = place.downloads.path();
+    watch.set_folders(vec![root.into()]);
+    watched(&events, root);
+    assert_eq!(system.state(root), "held");
+    assert_eq!(system.state(&old), "free");
+
+    let good = place.write("good.exe", "hello");
+    scanned(&events, &good);
+    assert_eq!(system.state(&good), "free");
+    // Without the quarantine, it stays, and nobody can start it.
+    let bad = place.write("bad.exe", "MALWARE");
+    scanned(&events, &bad);
+    assert_eq!(system.state(&bad), "refused");
+
+    // The person decided.
+    let quarantine = place.quarantine();
+    let added = quarantine.add_malicious(&scan(&bad)).unwrap();
+    // Permissions go away with the file.
+    system.places.lock().unwrap().remove(&bad);
+    quarantine.restore(&added.item.id, None).unwrap();
+    scanned(&events, &bad);
+    assert_eq!(system.state(&bad), "free");
+
+    // A folder that comes from elsewhere has other permissions.
+    let other = tempfile::tempdir().unwrap();
+    fs::create_dir_all(other.path().join("a/b")).unwrap();
+    fs::write(other.path().join("a/b/file"), "1").unwrap();
+    fs::rename(other.path().join("a"), place.path("a")).unwrap();
+    scanned(&events, &place.path("a").join("b").join("file"));
+    let inside = place.path("a").join("b");
+    assert_eq!(system.state(&inside), "held");
+
+    watch.set_folders(vec![]);
+    watch.set_folders(vec![other.path().into()]);
+    watched(&events, other.path());
+    assert_eq!(system.state(root), "free");
+    assert_eq!(system.state(&inside), "free");
+}
+
+#[test]
+fn a_file_that_leaves_before_its_scan_is_not_held_for_ever() {
+    let place = Place::new();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let new = elsewhere.path().join("setup.exe");
+    fs::write(&new, "hello").unwrap();
+    let system = Trial::default();
+    *system.moved.lock().unwrap() = Some(new.clone());
+    system.hold(&new).unwrap();
+    let hold = Some(Box::new(system.clone()) as _);
+    let (watch, events) = start_with(place.options(), FAST, hold, scan);
+    watch.set_folders(vec![place.downloads.path().into()]);
+    watched(&events, place.downloads.path());
+    let old = place.write("setup.exe", "hello");
+    while system.state(&old) == "free" {
+        thread::sleep(Duration::from_millis(1));
+    }
+    fs::remove_file(&old).unwrap();
+    scanned(&events, &new);
+    assert_eq!(system.state(&new), "free");
+}
+
+#[test]
+fn programs_come_first() {
+    let place = Place::new();
+    let other = tempfile::tempdir().unwrap();
+    let names = ["a.txt", "b.txt", "c.EXE", "d.txt", "e.dll"];
+    for name in names {
+        fs::write(other.path().join(name), name).unwrap();
+    }
+    let (_watch, events) = place.watch();
+    fs::rename(other.path(), place.path("all")).unwrap();
+    let mut order = vec![];
+    while order.len() < names.len() {
+        match events.recv_timeout(LONG).unwrap() {
+            Event::Scanned { report, .. } => order.push(report.path().to_owned()),
+            other => panic!("{other:?}"),
+        }
+    }
+    let is_first = |path: &PathBuf| is_program(path);
+    assert!(order[..2].iter().all(is_first), "{order:?}");
+    fs::create_dir(other.path()).unwrap();
+}
+
+/// The same, with the real permissions of Windows.
+#[cfg(windows)]
+#[test]
+fn windows_refuses_to_start_what_is_not_scanned() {
+    let place = Place::new();
+    let program = std::env::var_os("SystemRoot").unwrap();
+    let program = PathBuf::from(program).join("System32").join("whoami.exe");
+    let program = fs::read(program).unwrap();
+    let starts = |path: &Path| match std::process::Command::new(path).output() {
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => false,
+        Err(error) => panic!("{error}"),
+    };
+    let during = |path: &Path| {
+        let is_started = std::process::Command::new(path).output().is_ok();
+        assert!(!is_started, "{}", path.display());
+        scan(path)
+    };
+    let (watch, events) = start_with(place.options(), FAST, hold::system(), during);
+    watch.set_folders(vec![place.downloads.path().into()]);
+    watched(&events, place.downloads.path());
+    for name in ["a.exe", "b.exe"] {
+        let path = place.path(name);
+        fs::write(&path, &program).unwrap();
+        assert!(!starts(&path));
+        scanned(&events, &path);
+        assert!(starts(&path));
+    }
+    drop(watch);
+    // A watch that ends does not know if there will be another one.
+    let path = place.path("c.exe");
+    fs::write(&path, &program).unwrap();
+    assert!(!starts(&path));
+    release(place.downloads.path());
+    assert!(starts(&path));
 }

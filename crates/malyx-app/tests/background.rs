@@ -165,3 +165,53 @@ fn the_new_version_continues_the_watch() {
         !background.is_locked("background")
     });
 }
+
+/// The watch prevents the start of new files, but it leaves nothing behind.
+#[cfg(windows)]
+#[test]
+fn nothing_is_held_after_the_watch() {
+    let folder = tempfile::tempdir().unwrap();
+    let watched = folder.path().join("watched");
+    fs::create_dir(&watched).unwrap();
+    let background = Background::new(folder.path().join("malyx"));
+    let mut settings = Settings {
+        watch: true,
+        folders: vec![watched.clone()],
+        ..Settings::default()
+    };
+    settings.save(&background.settings()).unwrap();
+    let system = std::env::var_os("SystemRoot").unwrap();
+    let program = Path::new(&system).join("System32").join("whoami.exe");
+    let new = |name: &str| {
+        let path = watched.join(name);
+        fs::copy(&program, &path).unwrap();
+        path
+    };
+    let starts = |path: &Path| Command::new(path).output().is_ok();
+    let is_ready = || background.status().is_some_and(|s| !s.folders.is_empty());
+
+    let mut process = start(folder.path(), "background");
+    wait("nothing is watched", is_ready);
+    assert_eq!(background.status().unwrap().folders[0].not_held, None);
+    let first = new("first.exe");
+    assert!(!starts(&first));
+    wait("it never starts", || starts(&first));
+
+    // Stopped by force: this protects until someone looks at it.
+    process.kill().unwrap();
+    process.wait().unwrap();
+    let second = new("second.exe");
+    assert!(!starts(&second));
+    background.release().unwrap();
+    assert!(starts(&second));
+    assert!(starts(&new("third.exe")));
+
+    let mut process = start(folder.path(), "background");
+    wait("nothing is watched again", is_ready);
+    assert!(!starts(&new("fourth.exe")));
+    settings.watch = false;
+    settings.save(&background.settings()).unwrap();
+    wait("it does not stop", || process.try_wait().unwrap().is_some());
+    assert!(starts(&watched.join("fourth.exe")));
+    assert!(starts(&new("fifth.exe")));
+}

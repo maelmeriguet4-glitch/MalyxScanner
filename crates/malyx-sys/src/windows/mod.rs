@@ -2,6 +2,7 @@
 //! everything here is `unsafe`; keep each block short and explained.
 
 mod changes;
+pub mod hold;
 pub mod login;
 mod process;
 mod removable;

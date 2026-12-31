@@ -51,6 +51,8 @@ pub(crate) fn run(args: &Args) -> anyhow::Result<()> {
         quarantine: args.quarantine.then(Quarantine::of_user).transpose()?,
         memory: data_folder().map(|folder| folder.join("watched")),
         history: History::of_user(),
+        // It would last after this command.
+        hold: None,
     };
     let (sender, events) = mpsc::channel();
     let watch = Watch::start(
@@ -76,6 +78,7 @@ fn tell<W: Write>(output: &mut Output<W>, event: &Event) -> io::Result<()> {
             already_there,
             waiting,
             slow,
+            not_held: _,
         } => {
             let mut text = format!("Watching {}.", show(folder));
             if *already_there > 0 {
