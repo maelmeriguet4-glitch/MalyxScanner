@@ -8,6 +8,7 @@
 rule malyx_eicar_test_file {
     meta:
         description = "EICAR antivirus test file (harmless)"
+        description_fr = "Fichier de test EICAR pour les antivirus (sans danger)"
         strength = "proof"
         reference = "https://www.eicar.org/download-anti-malware-testfile/"
         license = "Apache-2.0"

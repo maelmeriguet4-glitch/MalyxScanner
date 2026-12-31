@@ -9,7 +9,9 @@
 #![forbid(unsafe_code)]
 
 mod report;
+mod text;
 mod verdict;
 
 pub use report::{Coverage, FileType, Gap, Report, Signature};
+pub use text::printable;
 pub use verdict::{Evidence, Strength, Verdict};

@@ -23,12 +23,18 @@ pub fn downloads() -> Option<PathBuf> {
     }
     // On Linux, its name depends on the language of the desktop.
     let home = variable(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
-    let settings = variable("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
-    let settings = std::fs::read_to_string(settings.join("user-dirs.dirs"));
+    let settings = settings_folder()?.join("user-dirs.dirs");
+    let settings = std::fs::read_to_string(settings);
     let chosen = settings
         .ok()
         .and_then(|text| chosen_downloads(&text, &home));
     Some(chosen.unwrap_or_else(|| home.join("Downloads")))
+}
+
+/// Where the desktops of Linux keep the choices of the user.
+pub(crate) fn settings_folder() -> Option<PathBuf> {
+    let home = || variable(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    variable("XDG_CONFIG_HOME").or_else(|| Some(home()?.join(".config")))
 }
 
 /// Reads a line such as `XDG_DOWNLOAD_DIR="$HOME/Downloads"`.

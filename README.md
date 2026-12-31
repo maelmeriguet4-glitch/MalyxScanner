@@ -62,9 +62,35 @@ NEEDS REVIEW    Downloads/photo.jpg
 - **Signed updates.** New rules and known malware can only come from the project. A modified
   or older update is refused ([how](docs/updates.md)).
 
-## Try it
+## The application
 
-There is no download yet. With [Rust](https://rustup.rs) installed:
+<p align="center"><img src="docs/window.png" width="780" alt="The window of Malyx, after a scan"></p>
+
+Drop files in the window to scan them. Turn the protection on, and what arrives in your
+downloads is scanned in the background, even when the window is closed. Malicious files go to
+quarantine by themselves, and the window opens to tell you.
+
+## Install
+
+Take the last 4.0 on the [releases page](https://github.com/maelmeriguet4-glitch/MalyxScanner/releases):
+
+| System | File |
+|---|---|
+| Windows 10 and 11 | `malyx-…-windows-setup.exe` |
+| Fedora, openSUSE | `malyx-….x86_64.rpm` |
+| Debian 12, Ubuntu 22.04, Mint 21 and later | `malyx_…_amd64.deb` |
+| Other Linux | `malyx-…-linux-x86_64.tar.gz`, to extract anywhere |
+
+Then open **Malyx** from the menu of your computer. The packages also bring the `malyx`
+command. On Windows, it is in `%LOCALAPPDATA%\Programs\Malyx`.
+
+Windows warns that the publisher is unknown: signing programs costs money, and the project has
+none. "More info", then "Run anyway" opens it. The file `SHA256SUMS` lets you check a
+download.
+
+## Build it yourself
+
+With [Rust](https://rustup.rs) installed:
 
 ```bash
 git clone https://github.com/maelmeriguet4-glitch/MalyxScanner
@@ -80,7 +106,16 @@ Download the known malware:
 cargo run --release --bin malyx -- update
 ```
 
-Scan a file or a folder:
+Open the application:
+
+```bash
+cargo run --release --bin malyx-app
+```
+
+On Linux, it needs the package `libxkbcommon-x11`, called `libxkbcommon-x11-0` on Debian and
+Ubuntu.
+
+Or scan a file or a folder in the terminal:
 
 ```bash
 cargo run --release --bin malyx -- scan PATH
@@ -139,7 +174,7 @@ moved without you, and neither are the files of the system.
 | 0 | New foundation, honest verdicts, memory measured | Done |
 | 1 | 4.0 alpha: first rules, isolated scan process, Windows signatures | Done |
 | 2 | 4.0 beta: archives, Office, PDF, scripts, signed updates, first list of known malware | Done |
-| 3 | 4.0: application, watched folders, quarantine | |
+| 3 | 4.0: application, watched folders, quarantine | Done |
 | 4 | 5.0: blocking before execution, without a kernel driver | |
 | 5 | 6.0: full antivirus, if the project gathers enough maintainers | |
 
@@ -150,6 +185,7 @@ Until milestone 5, Malyx is a complement to your antivirus, not a replacement.
 - [Contributing](CONTRIBUTING.md): a rule is one file and two tests
 - [Architecture](docs/architecture.md)
 - [Updates](docs/updates.md)
+- [Publishing a version](docs/releases.md)
 - [Reporting a vulnerability](SECURITY.md)
 
 Licensed under [Apache 2.0](LICENSE). Versions up to 3.0.0 remain under the MIT licence.

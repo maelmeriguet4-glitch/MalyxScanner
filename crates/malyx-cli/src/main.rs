@@ -10,19 +10,18 @@ mod watch;
 
 use std::fs::File;
 use std::io::{self, BufReader, Write};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use malyx_core::{Coverage, Gap, Report, Verdict};
+use malyx_core::Verdict;
 use malyx_known::Known;
 use malyx_rules::RuleSource;
-use malyx_service::Quarantine;
-use malyx_update::Update;
+use malyx_service::{Quarantine, Step, Updates, scan_all};
 use malyx_worker::{Detections, Scanner};
-use walkdir::WalkDir;
 
 use output::{Format, Output, Summary};
 
@@ -162,19 +161,11 @@ fn self_test() -> anyhow::Result<u8> {
 
 /// Rules and known malware of this computer, and the date of the last update.
 fn detections() -> anyhow::Result<(Detections, Option<u64>)> {
-    let update = update::installed()?;
-    let last_update = update.as_ref().map(Update::created);
-    let mut detections = Detections {
-        rules: RuleSource::Builtin,
-        known: vec![],
-    };
-    // Its list comes first: it gives proofs.
-    if let Some(update) = update {
-        let (rules, known) = update.into_detections()?;
-        detections.rules = rules;
-        detections.known.push(known);
+    // Some automatic tasks run without any folder of their own.
+    match Updates::of_user() {
+        Ok(updates) => Ok(updates.detections()?),
+        Err(_) => Ok((Updates::builtin(), None)),
     }
-    Ok((detections, last_update))
 }
 
 fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
@@ -208,45 +199,42 @@ fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
         scanner.isolation().clone(),
     );
 
-    for root in &args.paths {
-        for entry in WalkDir::new(root).sort_by_file_name() {
-            let (report, given) = match entry {
-                Ok(entry) if entry.file_type().is_dir() => continue,
-                Ok(entry) if entry.path_is_symlink() && entry.depth() > 0 => {
-                    summary.links_not_followed += 1;
-                    continue;
-                }
-                Ok(entry) => (scanner.scan(entry.path()), entry.depth() == 0),
-                Err(error) => (unreadable(root, error, scanner.rule_count()), true),
-            };
-            summary.add(report.verdict());
-            if args.json || args.all || given || report.verdict() != Verdict::NoThreatFound {
-                output.report(&report)?;
+    let mut each = |step| -> io::Result<()> {
+        let (report, given) = match step {
+            Step::Next(_) => return Ok(()),
+            Step::Scanned { report, given } => (report, given),
+            Step::LinkNotFollowed => {
+                summary.links_not_followed += 1;
+                return Ok(());
             }
-            if let Some(quarantine) = &quarantine
-                && report.verdict() == Verdict::Malicious
-            {
-                let result = quarantine.add_malicious(&report);
-                output.quarantined(report.path(), &result.map_err(|error| error.to_string()))?;
-            }
+        };
+        summary.add(report.verdict());
+        if args.json || args.all || given || report.verdict() != Verdict::NoThreatFound {
+            output.report(&report)?;
         }
-    }
+        if let Some(quarantine) = &quarantine
+            && report.verdict() == Verdict::Malicious
+        {
+            let result = quarantine.add_malicious(&report);
+            output.quarantined(report.path(), &result.map_err(|error| error.to_string()))?;
+        }
+        Ok(())
+    };
+    let mut result = Ok(());
+    let _ = scan_all(&args.paths, &mut scanner, |step| {
+        result = each(step);
+        match result {
+            Ok(()) => ControlFlow::Continue(()),
+            Err(_) => ControlFlow::Break(()),
+        }
+    });
+    result?;
     output.summary(&summary)?.flush()?;
     Ok(summary)
 }
 
 fn read_known(path: &Path) -> anyhow::Result<Known> {
     Ok(Known::from_text(BufReader::new(File::open(path)?))?)
-}
-
-/// A folder or file that could not even be listed still gets a report.
-fn unreadable(root: &Path, error: walkdir::Error, rules: usize) -> Report {
-    let path = error.path().unwrap_or(root).to_owned();
-    let reason = error
-        .io_error()
-        .map_or_else(|| error.to_string(), ToString::to_string);
-    let coverage = Coverage::new(0, 0, rules, vec![Gap::Unreadable { reason }]);
-    Report::new(path, None, None, vec![], coverage)
 }
 
 fn exit_code(summary: &Summary) -> u8 {

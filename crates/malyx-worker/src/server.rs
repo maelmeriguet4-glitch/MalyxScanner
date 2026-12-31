@@ -23,6 +23,14 @@ const STACK: usize = 8 * 1024 * 1024;
 /// The program must call this at once when it is started as a worker: rights
 /// are given up before anything is read.
 pub fn serve() -> io::Result<()> {
+    match serve_parent() {
+        // The parent stopped before the answer: nobody waits for it.
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        result => result,
+    }
+}
+
+fn serve_parent() -> io::Result<()> {
     let mut parent = Channel::to_parent()?;
     let isolation = match malyx_sys::restrict() {
         Ok(isolation) => isolation,

@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use std::{fs, io};
@@ -87,6 +88,55 @@ impl RuleSource {
             .collect::<Result<_, _>>()
             .map(Self::External)
     }
+
+    /// Number of rules, without compiling them.
+    pub fn count(&self) -> Result<usize, RulesError> {
+        let count = |files: &[RuleFile]| {
+            let lines = files.iter().flat_map(|file| file.source.lines());
+            lines.filter(|line| line.starts_with("rule ")).count()
+        };
+        Ok(match self {
+            Self::Builtin => count(&builtin()?),
+            Self::Signed(files) | Self::External(files) => count(files),
+        })
+    }
+
+    /// The explanation of each rule in another language, such as `fr`, by name
+    /// of rule. The rules are not compiled.
+    pub fn explanations(&self, language: &str) -> Result<HashMap<String, String>, RulesError> {
+        let builtin = match self {
+            Self::Builtin => builtin()?,
+            Self::Signed(_) | Self::External(_) => vec![],
+        };
+        let files = match self {
+            Self::Builtin => &builtin,
+            Self::Signed(files) | Self::External(files) => files,
+        };
+        let name = format!("description_{language}");
+        Ok(files
+            .iter()
+            .flat_map(|file| metadata(&file.source, &name))
+            .collect())
+    }
+}
+
+/// The value of a text of the metadata, for each rule. This only understands how
+/// the rules of the project are written: one text per line.
+fn metadata(source: &str, name: &str) -> Vec<(String, String)> {
+    let mut rule = "";
+    let mut found = vec![];
+    for line in source.lines() {
+        if let Some(rest) = line.strip_prefix("rule ") {
+            let end = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+            rule = &rest[..end.unwrap_or(rest.len())];
+        } else if let Some((key, value)) = line.split_once(" = \"")
+            && key.trim_start() == name
+            && let Some(value) = value.trim_end().strip_suffix('"')
+        {
+            found.push((rule.to_owned(), value.to_owned()));
+        }
+    }
+    found
 }
 
 /// A compiled set of rules.
@@ -287,6 +337,27 @@ mod tests {
             .collect();
         assert_eq!(on_disk, shipped);
         assert!(!RuleSet::load(&RuleSource::Builtin).unwrap().is_empty());
+    }
+
+    #[test]
+    fn every_rule_is_explained_in_each_language() {
+        let rules = RuleSet::load(&RuleSource::Builtin).unwrap();
+        let french = RuleSource::Builtin.explanations("fr").unwrap();
+        let files = builtin().unwrap();
+        let english = files
+            .iter()
+            .flat_map(|f| metadata(&f.source, "description"));
+        let english: HashMap<_, _> = english.collect();
+        for rule in rules.rules.iter() {
+            let name = rule.identifier();
+            // What is read without compiling is what the engine reads.
+            assert_eq!(text(&rule, "description").as_ref(), english.get(name));
+            let text = text(&rule, "description_fr");
+            assert_eq!(text.as_ref(), french.get(name));
+            assert!(text.is_some_and(|text| text.len() > 20), "{name}");
+        }
+        assert_eq!(french.len(), rules.len());
+        assert_eq!(RuleSource::Builtin.count().unwrap(), rules.len());
     }
 
     #[test]

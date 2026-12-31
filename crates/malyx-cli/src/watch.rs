@@ -6,11 +6,11 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use malyx_core::Verdict;
+use malyx_core::{Verdict, printable};
 use malyx_service::{Event, History, Options, Quarantine, Watch, data_folder, downloads};
 use malyx_update::date;
 
-use crate::output::{Format, Output, printable};
+use crate::output::{Format, Output};
 use crate::quarantine::{show, show_reasons};
 use crate::update;
 

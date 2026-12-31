@@ -4,10 +4,8 @@
 use std::fmt::Write;
 use std::path::Path;
 
-use malyx_core::{Report, Strength};
+use malyx_core::{Report, Strength, printable};
 use serde_json::{Value, json};
-
-use crate::output::{explain, printable};
 
 /// Results kept until the end, because SARIF is a single document.
 #[derive(Default)]
@@ -41,7 +39,7 @@ impl Sarif {
             self.notifications.push(json!({
                 "level": "warning",
                 "descriptor": { "id": "malyx/not-analysed" },
-                "message": { "text": format!("Not analysed: {}", explain(gap)) },
+                "message": { "text": format!("Not analysed: {}", gap) },
                 "locations": location,
             }));
         }

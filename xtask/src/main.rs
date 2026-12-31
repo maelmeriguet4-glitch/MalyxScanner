@@ -4,6 +4,7 @@ mod bench;
 mod corpus;
 mod ember;
 mod memory;
+mod notices;
 mod publish;
 
 use clap::Parser;
@@ -22,6 +23,8 @@ enum Task {
     NewKey(publish::KeyArgs),
     /// Make an update with the rules of this folder, and sign it.
     MakeUpdate(publish::UpdateArgs),
+    /// Write the licences of what the published programs contain.
+    Notices(notices::Args),
     /// One measure, run in its own process by `bench-memory`.
     #[command(hide = true)]
     BenchOne(bench::OneArgs),
@@ -34,6 +37,7 @@ fn main() -> anyhow::Result<()> {
         Task::MakeList(args) => ember::run(&args),
         Task::NewKey(args) => publish::new_key(&args),
         Task::MakeUpdate(args) => publish::make_update(&args),
+        Task::Notices(args) => notices::run(&args),
         Task::BenchOne(args) => bench::run_one(&args),
     }
 }

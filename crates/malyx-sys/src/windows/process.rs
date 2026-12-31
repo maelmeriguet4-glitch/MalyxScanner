@@ -10,7 +10,7 @@ use windows_sys::Win32::Foundation::{
     WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Isolation::{
-    CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
+    CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows_sys::Win32::Security::{FreeSid, PSID, SECURITY_CAPABILITIES};
 use windows_sys::Win32::Storage::FileSystem::FILE_GENERIC_READ;
@@ -305,6 +305,17 @@ fn limited_job() -> io::Result<OwnedHandle> {
 /// Name of the container, in the list that Windows keeps for each user.
 const CONTAINER: PCWSTR = w!("Malyx.Worker");
 
+/// Removes what [`WorkerProcess::start`] added to the account of the user.
+#[allow(unsafe_code)]
+pub fn forget_container() -> io::Result<()> {
+    // SAFETY: the name is a text that ends with a zero.
+    let result = unsafe { DeleteAppContainerProfile(CONTAINER) };
+    match result {
+        0.. => Ok(()),
+        _ => Err(io::Error::from_raw_os_error(result)),
+    }
+}
+
 /// Identity of the container.
 struct ContainerId(PSID);
 
@@ -458,8 +469,6 @@ pub(super) unsafe fn owned(handle: HANDLE) -> OwnedHandle {
 mod tests {
     use std::sync::Barrier;
     use std::thread;
-
-    use windows_sys::Win32::Security::Isolation::DeleteAppContainerProfile;
 
     use super::*;
 

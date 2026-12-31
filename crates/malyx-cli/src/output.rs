@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 use std::path::Path;
 
-use malyx_core::{Gap, Report, Signature, Verdict};
+use malyx_core::{Report, Signature, Verdict, printable};
 use malyx_service::Added;
 use malyx_update::date;
 use malyx_worker::{Attempts, Isolation};
@@ -112,7 +112,7 @@ impl<W: Write> Output<W> {
             }
         }
         for gap in report.coverage().gaps() {
-            writeln!(self.writer, "{:16}Not analysed: {}", "", explain(gap))?;
+            writeln!(self.writer, "{:16}Not analysed: {}", "", gap)?;
         }
         if let (Some(kind), Some(sha256)) = (report.file_type(), report.sha256()) {
             let kind = printable(&kind.name);
@@ -254,39 +254,6 @@ pub(crate) fn self_test(
     )
 }
 
-pub(crate) fn explain(gap: &Gap) -> String {
-    match gap {
-        Gap::Unreadable { reason } => {
-            format!("the file could not be read ({}).", printable(reason))
-        }
-        Gap::NotARegularFile => "this is not a regular file.".into(),
-        Gap::NoRulesLoaded => "no detection rule is loaded.".into(),
-        Gap::TimedOut { limit_seconds } => {
-            format!("the rules did not finish within {limit_seconds} s.")
-        }
-        Gap::EngineFailed { reason } => format!("the engine failed ({}).", printable(reason)),
-        Gap::WorkerStopped { reason } => format!(
-            "the analysis process stopped on this file ({}).",
-            printable(reason)
-        ),
-        Gap::ChangedDuringScan => "the file changed during the scan.".into(),
-        Gap::ContentNotExtracted => {
-            "the compressed or embedded content is not opened yet by this version.".into()
-        }
-        Gap::PasswordProtected => "a password is needed to open it.".into(),
-        Gap::Damaged { reason } => format!(
-            "it is damaged, so part of its content may be missing ({}).",
-            printable(reason)
-        ),
-        Gap::TooMuchContent => {
-            "it holds too much content, or too many archives inside each other.".into()
-        }
-        Gap::PartlyScanned => "only part of the file was scanned.".into(),
-        Gap::Inside { path, gap } => format!("{}: {}", printable(path), explain(gap)),
-        Gap::Others { count } => format!("{count} other files or problems."),
-    }
-}
-
 fn describe(signature: &Signature) -> String {
     match signature {
         Signature::Valid { signer } => format!("Signed by {}.", printable(signer)),
@@ -298,42 +265,5 @@ fn describe(signature: &Signature) -> String {
             )
         }
         Signature::Unsigned => "Not signed.".into(),
-    }
-}
-
-/// Neutralises characters that could rewrite the terminal or reverse the
-/// reading order. File names are chosen by the attacker: with U+202E,
-/// `invoice_fdp.exe` is displayed as if it ended in `.pdf`.
-pub(crate) fn printable(text: &str) -> String {
-    let mut safe = String::with_capacity(text.len());
-    for c in text.chars() {
-        let changes_direction = matches!(
-            c,
-            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-        );
-        if c.is_control() || changes_direction {
-            safe.extend(c.escape_unicode());
-        } else {
-            safe.push(c);
-        }
-    }
-    safe
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hostile_names_cannot_control_the_terminal() {
-        assert_eq!(printable("a\x1b[2Jb\n"), "a\\u{1b}[2Jb\\u{a}");
-        assert_eq!(
-            printable("invoice_\u{202E}fdp.exe"),
-            "invoice_\\u{202e}fdp.exe"
-        );
-        assert_eq!(
-            printable("facture d'été 日本.pdf"),
-            "facture d'été 日本.pdf"
-        );
     }
 }

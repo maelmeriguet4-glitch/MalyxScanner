@@ -4,6 +4,7 @@
 rule malyx_macro_runs_a_program {
     meta:
         description = "Macro that starts by itself, and that downloads something or runs a hidden command"
+        description_fr = "Macro qui démarre toute seule, et qui télécharge quelque chose ou lance une commande cachée"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1204/002/"
         license = "Apache-2.0"
@@ -59,6 +60,7 @@ rule malyx_macro_runs_a_program {
 rule malyx_macro_hides_its_text {
     meta:
         description = "Macro that starts by itself, and that builds its texts letter by letter to hide them"
+        description_fr = "Macro qui démarre toute seule, et qui fabrique ses textes lettre par lettre pour les cacher"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1027/"
         license = "Apache-2.0"
@@ -93,6 +95,7 @@ rule malyx_macro_hides_its_text {
 rule malyx_excel_macro_runs_a_program {
     meta:
         description = "Excel 4.0 macro, an old kind of macro that attackers still use, that calls the system"
+        description_fr = "Macro Excel 4.0, un vieux type de macro encore utilisé par les attaquants, qui appelle le système"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1059/005/"
         license = "Apache-2.0"
@@ -106,6 +109,7 @@ rule malyx_excel_macro_runs_a_program {
 rule malyx_document_command_field {
     meta:
         description = "Document whose text runs a command when it is updated"
+        description_fr = "Document dont le texte lance une commande quand il est mis à jour"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1559/002/"
         license = "Apache-2.0"
@@ -122,6 +126,7 @@ rule malyx_document_command_field {
 rule malyx_document_loads_a_remote_program {
     meta:
         description = "Document that loads something from the Internet in a way known to run programs"
+        description_fr = "Document qui charge quelque chose depuis Internet d'une façon connue pour lancer des programmes"
         strength = "hint"
         reference = "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2022-30190"
         license = "Apache-2.0"
@@ -138,6 +143,7 @@ rule malyx_document_loads_a_remote_program {
 rule malyx_equation_exploit {
     meta:
         description = "Equation made to take control of Word through a known flaw of its old Equation Editor"
+        description_fr = "Équation faite pour prendre le contrôle de Word grâce à une faille connue de son ancien éditeur d'équations"
         strength = "hint"
         reference = "https://nvd.nist.gov/vuln/detail/CVE-2017-11882"
         license = "Apache-2.0"
@@ -152,6 +158,7 @@ rule malyx_equation_exploit {
 rule malyx_pdf_runs_a_program {
     meta:
         description = "PDF that asks to run a command or its attached file when it is opened"
+        description_fr = "PDF qui demande à lancer une commande ou son fichier joint à l'ouverture"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1204/002/"
         license = "Apache-2.0"
@@ -166,6 +173,7 @@ rule malyx_pdf_runs_a_program {
 rule malyx_shellcode_in_script {
     meta:
         description = "Script that writes machine code in memory, as attacks on old readers and browsers do"
+        description_fr = "Script qui écrit du code machine en mémoire, comme les attaques contre les anciens lecteurs et navigateurs"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1203/"
         license = "Apache-2.0"

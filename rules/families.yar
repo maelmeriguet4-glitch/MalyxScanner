@@ -5,6 +5,7 @@
 rule malyx_wannacry {
     meta:
         description = "WannaCry, a ransomware that encrypts files and spreads through the network"
+        description_fr = "WannaCry, un rançongiciel qui chiffre les fichiers et se propage par le réseau"
         strength = "proof"
         reference = "https://www.cisa.gov/news-events/alerts/2017/05/12/indicators-associated-wannacry-ransomware"
         license = "Apache-2.0"
@@ -23,6 +24,7 @@ rule malyx_wannacry {
 rule malyx_notpetya {
     meta:
         description = "NotPetya, a destructive program disguised as ransomware"
+        description_fr = "NotPetya, un programme destructeur déguisé en rançongiciel"
         strength = "proof"
         reference = "https://www.cisa.gov/news-events/alerts/2017/07/01/petya-ransomware"
         license = "Apache-2.0"
@@ -39,6 +41,7 @@ rule malyx_notpetya {
 rule malyx_mirai {
     meta:
         description = "Mirai, which takes control of cameras, routers and other connected devices"
+        description_fr = "Mirai, qui prend le contrôle de caméras, de routeurs et d'autres objets connectés"
         strength = "proof"
         reference = "https://github.com/jgamblin/Mirai-Source-Code/blob/master/mirai/bot/table.c"
         license = "Apache-2.0"

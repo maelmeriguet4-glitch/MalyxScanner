@@ -55,6 +55,15 @@ pub fn downloads() -> Option<std::path::PathBuf> {
     None
 }
 
+/// The language that the user chose for the programs, such as `fr_FR.UTF-8`.
+pub fn language() -> Option<String> {
+    // The first one that is written wins.
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .find(|value| !value.is_empty())
+}
+
 /// Linux programs carry no signature that the system could check.
 pub fn signature(_file: &File, _path: &Path) -> Option<Signature> {
     None

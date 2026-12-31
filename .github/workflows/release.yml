@@ -1,0 +1,152 @@
+# Makes the files that people download, and checks that they work.
+#
+# When a tag such as v4.0.0 is pushed, they are added to a draft: nothing is
+# public until someone of the project publishes it.
+name: Release
+
+on:
+  push:
+    tags: ["v[4-9]*"]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packaging/**
+      - xtask/src/notices.rs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  programs:
+    strategy:
+      fail-fast: false
+      matrix:
+        # An old Ubuntu, so that the programs also work on old systems.
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag must be the version of the programs
+        if: github.ref_type == 'tag'
+        run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - run: cargo build --release --locked --bin malyx --bin malyx-app
+      - name: Gather the files
+        run: |
+          mkdir programs
+          cp target/release/malyx{,-app}"$([ "$RUNNER_OS" = Windows ] && echo .exe)" programs
+          cargo xtask notices --output programs/notices.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: programs-${{ runner.os }}
+          path: programs
+          retention-days: 7
+
+  packages:
+    needs: programs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y nsis rpm
+      - name: Take the programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --dir programs
+      - name: Make the packages
+        run: |
+          packaging/linux.sh programs/programs-Linux programs/programs-Linux/notices.txt packages
+          packaging/windows.sh programs/programs-Windows programs/programs-Windows/notices.txt packages
+          cd packages
+          sha256sum -- * | tee SHA256SUMS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: packages
+          path: packages
+          retention-days: 7
+
+  try-linux:
+    needs: packages
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "ubuntu:22.04", "fedora:latest"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --name packages --dir packages
+      - name: Install, use and remove
+        # The programs isolate themselves with system calls that Docker hides.
+        run: |
+          docker run --rm --security-opt seccomp=unconfined \
+            -v "$PWD:/malyx:ro" "${{ matrix.image }}" /malyx/packaging/try-linux.sh
+
+  try-windows:
+    needs: packages
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --name packages --dir packages
+      - name: Install, use, install again and remove
+        shell: powershell
+        run: packaging/try-windows.ps1
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: [try-linux, try-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Prepare the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name packages --dir packages
+          kind=$([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease || echo --latest)
+          # Someone may have written it before.
+          if ! gh release view "$GITHUB_REF_NAME" > /dev/null; then
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag "$kind" \
+              --title "Malyx ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
+          gh release upload "$GITHUB_REF_NAME" packages/*

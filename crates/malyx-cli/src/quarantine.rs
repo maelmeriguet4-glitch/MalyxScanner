@@ -3,11 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use malyx_core::Evidence;
+use malyx_core::{Evidence, printable};
 use malyx_service::{Added, Item, Quarantine, Stored};
 use malyx_update::date;
 
-use crate::output::printable;
 use crate::{NOTHING_FOUND, USAGE_OR_SETUP_ERROR};
 
 #[derive(clap::Subcommand)]

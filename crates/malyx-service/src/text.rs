@@ -25,3 +25,23 @@ pub(crate) fn deserialize<'a, D: Deserializer<'a>>(from: D) -> Result<OsString, 
         Path::Exact(path) => path,
     })
 }
+
+/// The same for a list.
+pub(crate) mod list {
+    use std::path::PathBuf;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(transparent)]
+    struct One(#[serde(with = "super")] std::ffi::OsString);
+
+    pub(crate) fn serialize<S: Serializer>(paths: &[PathBuf], to: S) -> Result<S::Ok, S::Error> {
+        to.collect_seq(paths.iter().map(|path| One(path.into())))
+    }
+
+    pub(crate) fn deserialize<'a, D: Deserializer<'a>>(from: D) -> Result<Vec<PathBuf>, D::Error> {
+        let paths = Vec::<One>::deserialize(from)?;
+        Ok(paths.into_iter().map(|path| path.0.into()).collect())
+    }
+}
