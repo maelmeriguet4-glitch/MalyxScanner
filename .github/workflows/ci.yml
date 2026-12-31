@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -86,19 +87,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The other sites refuse to answer when they are asked too often.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Download the rules used for the measure
+        with:
+          key: with-downloads
+          cache-directories: downloads
+      - name: Download what the measures need
         run: |
-          mkdir bench-data
-          curl -sSfL -o bench-data/core.zip \
-            https://github.com/YARAHQ/yara-forge/releases/download/20261227/yara-forge-rules-core.zip
-          echo "9c94e3ef2c8308a09574737f51d1a8bb372d52424cb8b9f34a97f57a02b6b72c  bench-data/core.zip" \
-            | sha256sum --check
+          mkdir -p downloads bench-data
+          while read -r sum name address; do
+            # The documents are only measured on Linux.
+            if [[ "$RUNNER_OS" = Windows && "$name" = *.jar ]]; then
+              continue
+            fi
+            if ! echo "$sum  downloads/$name" | sha256sum --check; then
+              curl -sSfL --retry 7 -o "downloads/$name" "$address"
+              echo "$sum  downloads/$name" | sha256sum --check
+            fi
+          done <<'EOF'
+          9c94e3ef2c8308a09574737f51d1a8bb372d52424cb8b9f34a97f57a02b6b72c core.zip https://github.com/YARAHQ/yara-forge/releases/download/20261227/yara-forge-rules-core.zip
+          d32cb7fb1578516ac5701523858d697f32d4c98d8bee09961482649a053305ae microsoft.jar https://repo1.maven.org/maven2/org/apache/tika/tika-parser-microsoft-module/2.9.2/tika-parser-microsoft-module-2.9.2-tests.jar
+          7ae440e17173350fc379b0dca83ac19a1f229c933338b2dc17774b835f3d82cd miscoffice.jar https://repo1.maven.org/maven2/org/apache/tika/tika-parser-miscoffice-module/2.9.2/tika-parser-miscoffice-module-2.9.2-tests.jar
+          b87d23d871e87c1fb4147a25beeef38c68a56e4686b69f2ca2dc04e78636cd25 pdf.jar https://repo1.maven.org/maven2/org/apache/tika/tika-parser-pdf-module/2.9.2/tika-parser-pdf-module-2.9.2-tests.jar
+          EOF
           # Windows runners have no unzip.
           if command -v unzip; then
-            unzip -q -j bench-data/core.zip -d bench-data
+            unzip -q -o -j downloads/core.zip -d bench-data
           else
-            7z e -y -obench-data bench-data/core.zip
+            7z e -y -obench-data downloads/core.zip
           fi
       - name: Memory
         run: |
@@ -128,15 +144,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           mkdir bench-data/documents
-          while read -r sum name; do
-            curl -sSfL --retry 3 -o "bench-data/$name.jar" \
-              "https://repo1.maven.org/maven2/org/apache/tika/$name/2.9.2/$name-2.9.2-tests.jar"
-            echo "$sum  bench-data/$name.jar" | sha256sum --check
-            unzip -q "bench-data/$name.jar" -d "bench-data/documents/$name"
-          done <<'EOF'
-          d32cb7fb1578516ac5701523858d697f32d4c98d8bee09961482649a053305ae tika-parser-microsoft-module
-          7ae440e17173350fc379b0dca83ac19a1f229c933338b2dc17774b835f3d82cd tika-parser-miscoffice-module
-          b87d23d871e87c1fb4147a25beeef38c68a56e4686b69f2ca2dc04e78636cd25 tika-parser-pdf-module
-          EOF
+          for name in microsoft miscoffice pdf; do
+            unzip -q "downloads/$name.jar" -d "bench-data/documents/$name"
+          done
           echo "### False alarms on documents" >> "$GITHUB_STEP_SUMMARY"
           cargo xtask check-corpus bench-data/documents | tee -a "$GITHUB_STEP_SUMMARY"
