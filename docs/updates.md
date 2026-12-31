@@ -51,12 +51,11 @@ kept elsewhere, lets updates continue.
 
 ### For each update
 
-1. Get a list of SHA-256, one per line. A name can follow each of them. Check that its
-   licence allows us to publish it.
+1. Make the list of known malware as explained [below](#the-list), or take the last one again.
 2. Make the update. It takes the rules of this folder:
 
    ```bash
-   cargo xtask make-update --key "$HOME/malyx.key" --known list.txt
+   cargo xtask make-update --key "$HOME/malyx.key" --known known.txt
    ```
 
 3. Install it on your computer:
@@ -69,9 +68,41 @@ kept elsewhere, lets updates continue.
    remove its line and start again:
 
    ```bash
-   cargo xtask check-corpus "C:\Windows\System32" "C:\Program Files"
+   cargo xtask check-corpus /usr/bin /usr/lib /usr/share /opt
    ```
 
 5. Publish `malyx.update` in the release named `detections`, in place of the previous file.
    The first time, create this release with the tag `detections`, and mark it as a
    pre-release so that nobody takes it for a version of the program.
+
+### The list
+
+It is made from [EMBER2024](https://huggingface.co/datasets/joyce8/EMBER2024), a dataset of
+researchers under the Apache 2.0 licence. It says how many antivirus programs of VirusTotal
+detect each of its 3.2 million files, first seen between September 2023 and December 2024.
+It holds no malware, only descriptions.
+
+A file enters the list if at least half of the antivirus programs call it malicious. To avoid
+false alarms, these files are left out, even with more:
+
+- adware, hacking tools and the like, which are not malware for everybody, and all the files
+  of a family if more than 20 % of them are only that;
+- files without a name, or with a name given to fewer than 20 files: the rare names are often
+  the ones of honest programs;
+- programs that some people install on purpose, such as miners, and packers that honest
+  programs use too.
+
+This gives 846,017 known malware of 1,044 families. None of the 1.6 million harmless files of
+the dataset is in it, nor any of the 208,825 files of the Linux system used to make it.
+
+It has limits: malware that appeared after December 2024 is not in it, and one changed byte is
+enough to escape it. It does not replace the rules.
+
+To make the list again, download the 13 ZIP files of the dataset (24 GB) in one folder, then:
+
+```bash
+cargo xtask make-list FOLDER/*.zip
+```
+
+MalwareBazaar and the other lists of abuse.ch are more recent, but their
+[terms](https://abuse.ch/terms-and-conditions/) forbid publishing them again.

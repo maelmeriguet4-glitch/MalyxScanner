@@ -3,3 +3,4 @@
 # Never publish a key by accident.
 *.key
 /malyx.update
+/known.txt
