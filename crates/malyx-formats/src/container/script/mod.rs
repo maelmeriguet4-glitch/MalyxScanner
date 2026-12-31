@@ -433,7 +433,7 @@ fn find_programs(text: &[u8], shared: &Shared) {
             && shared.grow(count)
             && let Some(bytes) = text::base64(&text[start..done])
         {
-            shared.keep(&bytes);
+            shared.keep(bytes);
         }
     }
 }

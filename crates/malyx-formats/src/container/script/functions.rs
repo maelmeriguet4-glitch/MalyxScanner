@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use super::fold::{Folder, Items, Operator, plain};
 use super::lexer::{Language, Quote};
+use super::shared::LONGEST;
 use super::text;
 use super::value::{Node, Value};
 
@@ -304,7 +305,7 @@ impl Folder<'_, '_, '_> {
                     }
                     let item = plain(self.item(node, index)?);
                     result.push_str(&self.text(&item)?);
-                    if self.shared.is_over() {
+                    if self.shared.is_over() || result.len() > LONGEST {
                         return None;
                     }
                 }
@@ -529,6 +530,24 @@ impl Folder<'_, '_, '_> {
         self.texts(parts)
     }
 
+    /// `text` where `pattern` is replaced, at most `count` times. The memory is
+    /// booked before, because a short script can ask for a very long text.
+    fn replaced(&self, text: &str, pattern: &str, with: &str, count: usize) -> Option<String> {
+        let places = || text.match_indices(pattern).take(count);
+        let more = places().count().checked_mul(with.len())?;
+        let size = text.len().checked_add(more)?;
+        self.shared.grow(size).then_some(())?;
+        let mut result = String::with_capacity(size);
+        let mut done = 0;
+        for (start, found) in places() {
+            result.push_str(&text[done..start]);
+            result.push_str(with);
+            done = start + found.len();
+        }
+        result.push_str(&text[done..]);
+        Some(result)
+    }
+
     fn texts(&mut self, parts: Vec<String>) -> Found {
         let size = parts
             .iter()
@@ -692,9 +711,10 @@ impl Folder<'_, '_, '_> {
             }
             "atob" => {
                 let bytes = text::base64(self.text(&first?)?.as_bytes())?;
-                self.shared.grow(bytes.len()).then_some(())?;
-                self.shared.keep(&bytes);
-                encoded(Value::text(text::latin(&bytes)))
+                self.shared.grow(text::latin_size(&bytes)).then_some(())?;
+                let text = text::latin(&bytes);
+                self.shared.keep(bytes);
+                encoded(Value::text(text))
             }
             "frombase64string" | "fromhexstring" => {
                 let text = self.text(&first?)?;
@@ -915,11 +935,12 @@ impl Folder<'_, '_, '_> {
                     }
                     _ => {
                         let pattern = self.text(&first)?;
-                        match javascript && name == "replace" {
-                            true => text.replacen(pattern.as_str(), &with, 1),
-                            false if pattern.is_empty() => return None,
-                            false => text.replace(pattern.as_str(), &with),
+                        let once = javascript && name == "replace";
+                        if pattern.is_empty() && !once {
+                            return None;
                         }
+                        let count = if once { 1 } else { usize::MAX };
+                        return simple(Value::text(self.replaced(&text, &pattern, &with, count)?));
                     }
                 }
             }

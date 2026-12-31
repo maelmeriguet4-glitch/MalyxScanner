@@ -413,6 +413,11 @@ fn hostile_scripts_neither_stop_nor_slow_the_program() {
         format!("iex {}", many("$a+=", 100_000)),
         format!("iex {}", many("1..9 | % { ", 100_000)),
         format!("iex 1; {}", many("foreach ($a in 1..9) { ", 50_000)),
+        // Far too long, if done without care
+        "$a = 'a' * 999999; iex $a.Replace('a', $a)".to_owned(),
+        "$a = 'a' * 999999; iex ($a -replace 'a', $a)".to_owned(),
+        "$a = 'a' * 999999; iex ((1..999999) -join $a)".to_owned(),
+        "var a = 'a'.repeat(999999); eval(a.replace(/a/g, a) + a.replaceAll('a', a))".to_owned(),
         // Many times the same work
         many("var \"", 200_000),
         many("eval(/", 200_000),
