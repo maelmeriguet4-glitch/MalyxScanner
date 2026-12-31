@@ -157,6 +157,10 @@ fn read_compressed(
     visitor: &mut dyn Visitor,
 ) {
     let mut start = Vec::with_capacity(BLOCK);
+    let reader = UntilError {
+        reader,
+        error: None,
+    };
     let mut reader = BufReader::with_capacity(CHUNK / 16, reader);
     // An error comes back at the next read.
     let result = reader.by_ref().take(BLOCK as u64).read_to_end(&mut start);
@@ -169,6 +173,24 @@ fn read_compressed(
             let name = name.unwrap_or("content");
             deliver(name, &mut reader, None, budget, visitor);
         }
+    }
+}
+
+/// Gives the same error again rather than read after it: the decoder of XZ would
+/// then repeat the same step without end.
+struct UntilError<R> {
+    reader: R,
+    error: Option<(io::ErrorKind, String)>,
+}
+
+impl<R: Read> Read for UntilError<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if let Some((kind, message)) = &self.error {
+            return Err(io::Error::new(*kind, message.clone()));
+        }
+        self.reader
+            .read(buffer)
+            .inspect_err(|error| self.error = Some((error.kind(), error.to_string())))
     }
 }
 

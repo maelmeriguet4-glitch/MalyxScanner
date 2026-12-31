@@ -1,3 +1,4 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Cursor, Write};
 
 use ::zip::write::SimpleFileOptions;
@@ -67,7 +68,19 @@ fn open_within(bytes: &[u8], budget: &Budget) -> Seen {
 }
 
 pub(super) fn open(bytes: &[u8]) -> Seen {
+    give_to_fuzzer(bytes);
     open_within(bytes, &Budget::new(LIMIT))
+}
+
+/// The fuzzer starts from the contents of these tests: see `fuzz/README.md`.
+fn give_to_fuzzer(bytes: &[u8]) {
+    let folder = std::env::var_os("MALYX_SEEDS").filter(|_| bytes.len() < 64 * 1024);
+    if let Some(folder) = folder {
+        let mut hasher = DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        let name = format!("{:016x}", hasher.finish());
+        std::fs::write(std::path::Path::new(&folder).join(name), bytes).unwrap();
+    }
 }
 
 /// Opens a container that must be read without any problem.
@@ -375,6 +388,18 @@ fn what_comes_before_a_damage_is_given() {
     assert_eq!((seen.files.len(), damaged_gaps(&seen)), (2, 1));
 }
 
+/// The decoder of XZ repeated the same step without end.
+#[test]
+fn a_damaged_xz_does_not_block_the_scan() {
+    let mut bytes = xz(b"hello");
+    // The end of the content becomes a compressed block that cannot be read.
+    bytes[32..38].fill(0xF8);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sender.send(open(&bytes)));
+    let seen = receiver.recv_timeout(LIMIT).unwrap();
+    assert!(damaged_gaps(&seen) > 0, "{:?}", seen.gaps);
+}
+
 #[test]
 fn a_file_bigger_than_the_memory_is_partly_read() {
     let budget = Budget::new(LIMIT);
@@ -520,7 +545,7 @@ fn bombs_do_not_explode() {
     assert_eq!(budget.exhausted(), Some(Gap::TimedOut { limit_seconds: 0 }));
 }
 
-/// Not a replacement for real fuzzing, but it runs with every change.
+/// Quicker than the real fuzzer of the `fuzz` folder, and on both systems.
 #[test]
 fn damaged_containers_never_stop_the_program() {
     let list = &sample()[..];
@@ -544,6 +569,7 @@ pub(super) fn damage(samples: &[Vec<u8>]) {
     let mut random = Random::new();
     let mut next = |limit| random.below(limit);
     for sample in samples {
+        give_to_fuzzer(sample);
         for _ in 0..150 {
             let mut bytes = sample.clone();
             for _ in 0..=next(4) {

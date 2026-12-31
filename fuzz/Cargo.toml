@@ -1,0 +1,48 @@
+[package]
+name = "malyx-fuzz"
+description = "Tries to break Malyx with contents made by a machine"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Not part of the main workspace: it needs a nightly compiler.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+malyx-core = { path = "../crates/malyx-core" }
+malyx-formats = { path = "../crates/malyx-formats" }
+malyx-known = { path = "../crates/malyx-known" }
+
+[lib]
+path = "targets/walk.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "files"
+path = "targets/files.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "scripts"
+path = "targets/scripts.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lists"
+path = "targets/lists.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1

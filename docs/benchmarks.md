@@ -147,6 +147,18 @@ The reader of scripts was tried with 60,000 damaged scripts, and with 20,667 tex
 repeat two symbols thousands of times. The second trial found a crash, now fixed and
 tested. None of these texts of 200 KB needs more than 0.3 s.
 
+A [fuzzer](../fuzz/README.md) then looked for contents that break Malyx, on 4 processors:
+
+| What was tried | Contents | Found |
+|---|---|---|
+| Archives, documents and scripts, also inside each other | 240,000 | An XZ file of 248 bytes that was read without end |
+| Scripts alone | 160,000 | Nothing |
+| Lists of known malware | 889,000 | Nothing |
+
+The analysis of that XZ file was only stopped 30 s after the time limit, and what comes
+before the damage was not scanned. It is now, in 0.2 s, and CI goes on looking with every
+change.
+
 ### What else was learned
 
 These were measured with a prototype that is not in this repository.
