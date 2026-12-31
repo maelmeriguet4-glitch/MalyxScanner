@@ -77,8 +77,8 @@ Take the last 4.0 on the [releases page](https://github.com/maelmeriguet4-glitch
 | System | File |
 |---|---|
 | Windows 10 and 11 | `malyx-…-windows-setup.exe` |
-| Fedora, openSUSE | `malyx-….x86_64.rpm` |
-| Debian 12, Ubuntu 22.04, Mint 21 and later | `malyx_…_amd64.deb` |
+| Fedora, openSUSE | `malyx-…-linux-x86_64.rpm` |
+| Debian 12, Ubuntu 22.04, Mint 21 and later | `malyx-…-linux-x86_64.deb` |
 | Other Linux | `malyx-…-linux-x86_64.tar.gz`, to extract anywhere |
 
 Then open **Malyx** from the menu of your computer. The packages also bring the `malyx`

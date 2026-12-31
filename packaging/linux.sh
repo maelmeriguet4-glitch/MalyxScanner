@@ -12,7 +12,8 @@ output=$(realpath "$3")
 cd "$(dirname "$0")/.."
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-# `4.0.0~beta.1` comes before `4.0.0` for both kinds of packages.
+# `4.0.0~beta.1` comes before `4.0.0` for both kinds of packages. Not in the names
+# of the files: GitHub would change them.
 package_version=${version/-/\~}
 # The oldest glibc that has everything the programs use.
 glibc=$(objdump -T "$programs/malyx" "$programs/malyx-app" \
@@ -28,11 +29,11 @@ install -D -m 644 -t "$files/usr/share/applications" packaging/malyx.desktop
 install -D -m 644 -t "$files/usr/share/icons/hicolor/256x256/apps" packaging/malyx.png
 
 # For every distribution, without any installation.
-folder="malyx-$version-linux-x86_64"
-mkdir "$work/$folder"
-cp "$files"/usr/bin/* LICENSE "$work/$folder"
-cp "$notices" "$work/$folder/THIRD-PARTY-LICENCES.txt"
-tar -C "$work" --owner=0 --group=0 --numeric-owner -czf "$output/$folder.tar.gz" "$folder"
+name="malyx-$version-linux-x86_64"
+mkdir "$work/$name"
+cp "$files"/usr/bin/* LICENSE "$work/$name"
+cp "$notices" "$work/$name/THIRD-PARTY-LICENCES.txt"
+tar -C "$work" --owner=0 --group=0 --numeric-owner -czf "$output/$name.tar.gz" "$name"
 
 # Debian, Ubuntu, Mint...
 deb="$work/deb"
@@ -56,7 +57,7 @@ Description: $summary
  Malyx scans files and folders, tells what it found and what it could not
  look at, and can watch the folders where files arrive.
 END
-dpkg-deb --root-owner-group --build "$deb" "$output/malyx_${package_version}_amd64.deb" > /dev/null
+dpkg-deb --root-owner-group --build "$deb" "$output/$name.deb" > /dev/null
 
 # Fedora, openSUSE...
 cat > "$work/malyx.spec" <<END
@@ -92,7 +93,7 @@ install -m 644 "$notices" "%{buildroot}/usr/share/licenses/malyx/THIRD-PARTY-LIC
 END
 rpmbuild -bb --quiet --target x86_64 \
   --define "_topdir $work/rpm" --define "_rpmdir $output" \
-  --define "_rpmfilename malyx-$package_version.x86_64.rpm" \
+  --define "_rpmfilename $name.rpm" \
   --define "debug_package %{nil}" --define "__strip /bin/true" \
   --define "_build_id_links none" \
   "$work/malyx.spec"
