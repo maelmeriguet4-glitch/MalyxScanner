@@ -210,10 +210,7 @@ impl<W: Write> Output<W> {
             )?;
         }
         if summary.builtin_rules {
-            writeln!(
-                self.writer,
-                "Early preview: these rules know very few malware. Keep your usual antivirus."
-            )?;
+            writeln!(self.writer, "Early version: keep your usual antivirus.")?;
         }
         Ok(&mut self.writer)
     }

@@ -1,4 +1,4 @@
-//! Letters of the alphabets that Inter does not have, for the names of files.
+//! Letters of the alphabets that Atkinson does not have, for the names of files.
 //! They come from the computer, and only when a name needs them, because they
 //! use memory.
 

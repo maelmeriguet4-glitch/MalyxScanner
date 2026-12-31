@@ -5,13 +5,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui::epaint::Shape;
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Theme, vec2};
 use malyx_core::{Coverage, Evidence, FileType, Gap, Report, Strength, Verdict};
 use malyx_service::{Background, Entry, History, Quarantine, Settings};
 
 use crate::app::{App, Page};
 use crate::paint::{Canvas, Painter};
-use crate::style::BACK;
 use crate::tasks::{ListState, Problem, Scan, ScanState, Tasks};
 use crate::text::Language;
 
@@ -23,6 +22,9 @@ struct Screen {
     app: App,
     painter: Painter,
     size: egui::Vec2,
+    theme: Theme,
+    /// A file is held above the window.
+    held: bool,
     texts: Vec<(String, Rect)>,
     pixels: Vec<u32>,
 }
@@ -38,6 +40,8 @@ impl Screen {
             app,
             painter: Painter::default(),
             size: vec2(WIDTH, HEIGHT),
+            theme: Theme::Light,
+            held: false,
             texts: vec![],
             pixels: vec![],
         };
@@ -48,9 +52,13 @@ impl Screen {
     fn frame(&mut self, events: Vec<Event>, dropped: Option<PathBuf>) {
         let mut input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+            system_theme: Some(self.theme),
             events,
             ..Default::default()
         };
+        if self.held {
+            input.hovered_files.push(egui::HoveredFile::default());
+        }
         if let Some(path) = dropped {
             input.dropped_files.push(Arc::new(Dropped(path)));
         }
@@ -63,8 +71,7 @@ impl Screen {
         let shapes = self.context.tessellate(output.shapes, 1.0);
         self.painter.update(output.textures_delta);
         let (width, height) = (self.size.x as usize, self.size.y as usize);
-        let back = u32::from_be_bytes([0, BACK.r(), BACK.g(), BACK.b()]);
-        self.pixels = vec![back; width * height];
+        self.pixels = vec![0; width * height];
         let mut canvas = Canvas {
             pixels: &mut self.pixels,
             width,
@@ -220,6 +227,10 @@ fn every_page_is_written_in_both_languages() {
         ),
     ] {
         let mut screen = Screen::new(folder.path(), Page::Scan, language);
+        if language == Language::French {
+            screen.theme = Theme::Dark;
+            screen.look();
+        }
         for text in texts {
             assert!(screen.shows(text), "{text} is not in {:?}", screen.all());
         }
@@ -249,7 +260,7 @@ fn results_are_explained_from_the_worst() {
     screen.look();
     let place = |text: &str| {
         let mut texts = screen.texts.iter();
-        let found = texts.find(|(shown, _)| shown == text);
+        let found = texts.find(|(shown, _)| shown.contains(text));
         found
             .unwrap_or_else(|| panic!("{text}: {:?}", screen.all()))
             .1
@@ -304,10 +315,15 @@ fn nothing_leaves_the_window_even_when_it_is_small() {
 fn regression_22_dropped_files_are_scanned() {
     let folder = tempfile::tempdir().unwrap();
     let mut screen = Screen::new(folder.path(), Page::Settings, Language::English);
+    screen.held = true;
+    screen.look();
+    assert!(screen.shows("Drop them to scan them"));
+    screen.save("held");
+    screen.held = false;
     screen.frame(vec![], Some(folder.path().join("a.exe")));
     screen.look();
     // The program of the tests cannot scan, but it was asked to.
-    assert!(screen.shows("Drop files or folders here"));
+    assert!(!screen.shows("Colours"), "{:?}", screen.all());
     screen.wait(|screen| {
         let shared = screen.app.tasks.lock();
         matches!(shared.scan.state, ScanState::Failed(_))
@@ -443,6 +459,7 @@ fn choices_are_written_at_once() {
     let mut screen = Screen::new(folder.path(), Page::Settings, Language::English);
     screen.click("Français");
     assert!(screen.shows("Langue"));
+    screen.click("Sombres");
     screen.click("Protection");
     assert!(screen.shows("Protection arrêtée"));
     screen.click("Retirer");
@@ -452,6 +469,7 @@ fn choices_are_written_at_once() {
         folders: vec!["/one".into()],
         quarantine: false,
         language: Some("fr".into()),
+        theme: Some("dark".into()),
     };
     assert_eq!(Settings::load(&file).unwrap(), expected);
 }

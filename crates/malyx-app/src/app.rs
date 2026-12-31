@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use egui::{
-    Align2, CentralPanel, Color32, FontId, Frame, Image, Key, Margin, Modal, Panel, RichText,
-    ScrollArea, TextureOptions, Ui, vec2,
+    Align, Align2, CentralPanel, FontId, Frame, Key, Label, Layout, Margin, Modal, Panel, Rect,
+    RichText, ScrollArea, Sense, ThemePreference, Ui, UiBuilder, pos2, vec2,
 };
 use malyx_core::{Report, printable};
 use malyx_service::{Settings, Stored};
@@ -13,18 +13,16 @@ use malyx_service::{Settings, Stored};
 use crate::dialog::Purpose;
 use crate::letters::Letters;
 use crate::pages;
-use crate::style::{self, ACCENT, BACK, DANGER, GOOD, QUIET, SIDE, WARNING, bold};
+use crate::style::{self, bold, palette};
 use crate::tasks::{Problem, Shared, Tasks, lock};
 use crate::text::{self, Language, Texts};
-use crate::widgets::{button, card, dot, page_button, path, quiet, strong};
+use crate::widgets::{
+    Mark, State, button, danger_button, filled_button, folder, notice, path, quiet, shield, strong,
+    tab,
+};
 
-/// The shield of the project, 96 pixels wide and high, as red, green, blue and
-/// opacity. Made from `assets/logo.png`, without its background.
-pub(crate) const SHIELD: &[u8] = include_bytes!("../shield-96.rgba");
-pub(crate) const SHIELD_SIZE: usize = 96;
-
-/// Its size in the window.
-const SHIELD_POINTS: f32 = 32.0;
+/// Between the texts and the edges of the window.
+pub(crate) const MARGIN: f32 = 32.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
@@ -121,13 +119,13 @@ impl View<'_> {
     pub(crate) fn name(&mut self, ui: &mut Ui, file: &Path) {
         let name = file.file_name().map_or(file, Path::new);
         let name = self.show(ui, name);
-        path(ui, strong(&name).size(15.5));
+        path(ui, strong(&name).size(16.5));
     }
 
     pub(crate) fn folder(&mut self, ui: &mut Ui, file: &Path) {
         if let Some(folder) = file.parent().filter(|f| !f.as_os_str().is_empty()) {
             let folder = self.show(ui, folder);
-            path(ui, RichText::new(folder).small().color(QUIET));
+            path(ui, RichText::new(folder).small().color(palette(ui).quiet));
         }
     }
 }
@@ -137,8 +135,6 @@ pub(crate) struct App {
     computer: Option<String>,
     page: Page,
     confirm: Option<(Confirm, String)>,
-    /// With the number of pixels of its side.
-    shield: Option<(usize, egui::TextureHandle)>,
     letters: Letters,
 }
 
@@ -149,7 +145,6 @@ impl App {
             computer,
             page,
             confirm: None,
-            shield: None,
             letters: Letters::default(),
         }
     }
@@ -190,17 +185,15 @@ impl App {
         let shared = &*guard;
         let chosen = shared.settings.language.as_deref();
         let language = Language::find(chosen, self.computer.as_deref());
-        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-        let side = (SHIELD_POINTS * ui.pixels_per_point()).round() as usize;
-        if self.shield.as_ref().is_none_or(|(old, _)| *old != side) {
-            // The screen changed, or this is the first time.
-            let options = TextureOptions::NEAREST;
-            let image = ui.ctx().load_texture("shield", shield(side), options);
-            self.shield = Some((side, image));
+        let theme = match shared.settings.theme.as_deref() {
+            Some("light") => ThemePreference::Light,
+            Some("dark") => ThemePreference::Dark,
+            _ => ThemePreference::System,
+        };
+        if ui.ctx().options(|options| options.theme_preference) != theme {
+            ui.ctx().set_theme(theme);
         }
-        let size = vec2(SHIELD_POINTS, SHIELD_POINTS);
-        let shield = self.shield.as_ref();
-        let shield = shield.map(|(_, image)| Image::new(image).fit_to_exact_size(size));
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         let mut view = View {
             shared,
             language,
@@ -211,22 +204,18 @@ impl App {
             letters: &self.letters,
         };
 
-        let side = Frame::new().fill(SIDE).inner_margin(Margin::same(14));
-        Panel::left("pages")
-            .exact_size(214.0)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(side)
-            .show(ui, |ui| self::side(ui, &mut view, shield, self.page));
-        let page = Frame::new().fill(BACK).inner_margin(Margin::ZERO);
+        band(ui, &mut view, self.page);
+        let page = Frame::new().fill(palette(ui).page);
         CentralPanel::default().frame(page).show(ui, |ui| {
             // Each page remembers where it was.
             ScrollArea::vertical()
                 .id_salt(self.page as u8)
                 .auto_shrink(false)
                 .show(ui, |ui| {
-                    let margin = Margin::symmetric(26, 24);
+                    let margin = Margin::symmetric(MARGIN as i8, 26);
                     Frame::new().inner_margin(margin).show(ui, |ui| {
+                        // Long lines are hard to read.
+                        ui.set_max_width(ui.available_width().min(980.0));
                         problems(ui, &mut view);
                         match self.page {
                             Page::Scan => pages::scan::draw(ui, &mut view),
@@ -281,77 +270,85 @@ impl App {
     }
 }
 
-/// The shield with exactly the size that is drawn: each pixel is the average of
-/// those that it covers.
-fn shield(side: usize) -> egui::ColorImage {
-    let side = side.clamp(1, SHIELD_SIZE);
-    let covered = |i: usize| i * SHIELD_SIZE / side..((i + 1) * SHIELD_SIZE).div_ceil(side);
-    let mut pixels = vec![];
-    for (y, x) in (0..side).flat_map(|y| (0..side).map(move |x| (y, x))) {
-        let (mut sum, mut count) = ([0_u32; 4], 0);
-        for row in covered(y) {
-            for column in covered(x) {
-                let pixel = SHIELD[4 * (row * SHIELD_SIZE + column)..].first_chunk();
-                let [r, g, b, a] = pixel.copied().unwrap_or([0; 4]);
-                let pixel = Color32::from_rgba_unmultiplied(r, g, b, a);
-                for (sum, part) in sum.iter_mut().zip(pixel.to_array()) {
-                    *sum += u32::from(part);
-                }
-                count += 1;
-            }
-        }
-        let [r, g, b, a] = sum.map(|sum| (sum / count) as u8);
-        pixels.push(Color32::from_rgba_premultiplied(r, g, b, a));
-    }
-    egui::ColorImage::new([side, side], pixels)
-}
-
-/// The column on the left.
-fn side(ui: &mut Ui, view: &mut View<'_>, shield: Option<Image<'_>>, shown: Page) {
-    ui.horizontal(|ui| {
-        if let Some(shield) = shield {
-            ui.add(shield);
-        }
-        ui.label(strong("Malyx").size(20.0));
-    });
-    ui.add_space(14.0);
-    ui.spacing_mut().item_spacing.y = 4.0;
-    for page in Page::ALL {
-        let news = match page {
-            Page::History => view.shared.news,
-            _ => 0,
-        };
-        if page_button(ui, page.name(view.texts), page == shown, news) {
-            view.order(Order::Page(page));
-        }
-    }
-    ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-        let (color, text) = protection(view);
-        ui.horizontal(|ui| {
-            dot(ui, color);
-            let text = RichText::new(text).size(13.0).color(color);
-            ui.add(egui::Label::new(text).truncate());
+/// The top of the window: its colour says at once if the computer is protected.
+fn band(ui: &mut Ui, view: &mut View<'_>, shown: Page) {
+    let texts = view.texts;
+    let (state, title, meaning) = protection(view);
+    let (back, front) = state.colors();
+    Panel::top("band")
+        .exact_size(144.0)
+        .show_separator_line(false)
+        .frame(Frame::new().fill(back))
+        .show(ui, |ui| {
+            let area = ui.max_rect();
+            let right = area.max.x.min(area.min.x + 980.0 + 2.0 * MARGIN) - MARGIN;
+            let inside = Rect::from_min_max(
+                area.min + vec2(MARGIN, 24.0),
+                pos2(right, area.max.y - 40.0),
+            );
+            ui.scope_builder(UiBuilder::new().max_rect(inside), |ui| {
+                let layout = Layout::right_to_left(Align::Min);
+                ui.with_layout(layout, |ui| {
+                    if view.shared.settings.watch {
+                        let size = vec2(56.0, 66.0);
+                        let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+                        shield(ui.painter(), area, front, back);
+                    } else if filled_button(ui, texts.turn_on, front, back) {
+                        view.order(Order::Change(Box::new(|settings| settings.watch = true)));
+                    }
+                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(strong(title).heading().color(front));
+                        ui.add(Label::new(RichText::new(meaning).color(front)).truncate());
+                    });
+                });
+            });
+            // The letters of the tabs are not on the same line as the others: the
+            // edge of the shown one would stand out.
+            let tabs = Rect::from_min_max(
+                pos2(area.min.x + MARGIN - 16.0, area.max.y - 40.0),
+                area.max,
+            );
+            ui.scope_builder(UiBuilder::new().max_rect(tabs), |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    for page in Page::ALL {
+                        let news = match page {
+                            Page::History => view.shared.news,
+                            _ => 0,
+                        };
+                        let name = page.name(texts);
+                        if tab(ui, name, page == shown, news, (back, front)) {
+                            view.order(Order::Page(page));
+                        }
+                    }
+                });
+            });
         });
-    });
 }
 
-/// The state of the background watch, in one line.
-pub(crate) fn protection(view: &View<'_>) -> (Color32, &'static str) {
-    if !view.shared.settings.watch {
-        return (QUIET, view.texts.not_protected);
+/// The state of the background watch: its colour, its name, and what it means.
+fn protection(view: &View<'_>) -> (State, &'static str, String) {
+    let texts = view.texts;
+    let settings = &view.shared.settings;
+    if !settings.watch {
+        return (State::Off, texts.not_protected, texts.only_scans.into());
     }
+    let starts = (State::Off, texts.protection_starts, texts.one_moment.into());
     let Some(status) = &view.shared.status else {
-        return (WARNING, view.texts.protection_starts);
+        return starts;
     };
     let is_missing = status.folders.iter().any(|folder| folder.missing.is_some());
     if status.problem.is_some() || is_missing {
-        (DANGER, view.texts.protection_fails)
-    } else if status.folders.is_empty() && !view.shared.settings.folders.is_empty() {
-        (WARNING, view.texts.protection_starts)
+        let meaning = texts.see_protection.into();
+        (State::Problem, texts.protection_fails, meaning)
+    } else if status.folders.is_empty() && !settings.folders.is_empty() {
+        starts
     } else if status.folders.is_empty() {
-        (WARNING, view.texts.not_protected)
+        (State::Off, texts.not_protected, texts.no_folder.into())
     } else {
-        (GOOD, view.texts.protected)
+        let meaning = text::watching(view.language, &settings.folders);
+        (State::On, texts.protected, meaning)
     }
 }
 
@@ -360,7 +357,7 @@ fn problems(ui: &mut Ui, view: &mut View<'_>) {
     if view.shared.problems.is_empty() {
         return;
     }
-    card(ui, WARNING, |ui| {
+    notice(ui, Mark::Attention, |ui| {
         for problem in &view.shared.problems {
             let text = match problem {
                 Problem::NoDialog => view.texts.no_dialog.to_owned(),
@@ -372,11 +369,11 @@ fn problems(ui: &mut Ui, view: &mut View<'_>) {
             };
             ui.label(text);
         }
+        ui.add_space(6.0);
         if button(ui, view.texts.close) {
             view.order(Order::CloseProblems);
         }
     });
-    ui.add_space(8.0);
 }
 
 /// `false` when the user has answered.
@@ -417,8 +414,7 @@ fn confirm(ui: &Ui, view: &mut View<'_>, confirm: Confirm, id: &str) -> bool {
             if button(ui, texts.cancel) {
                 is_open = false;
             }
-            let act = RichText::new(act).family(bold()).color(BACK);
-            if ui.add(egui::Button::new(act).fill(DANGER)).clicked() {
+            if danger_button(ui, act) {
                 view.order(match confirm {
                     Confirm::Restore => Order::Restore(id.to_owned()),
                     Confirm::Destroy => Order::Destroy(id.to_owned()),
@@ -435,10 +431,16 @@ fn drop_zone(ui: &Ui, texts: &Texts) {
     let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop"));
     let painter = ui.ctx().layer_painter(layer);
     let area = ui.ctx().content_rect();
-    painter.rect_filled(area, 0.0, BACK.gamma_multiply(0.92));
-    let border = egui::Stroke::new(2.0, ACCENT);
-    painter.rect_stroke(area.shrink(14.0), 14.0, border, egui::StrokeKind::Inside);
-    let font = FontId::new(24.0, bold());
-    let text = texts.drop_now;
-    painter.text(area.center(), Align2::CENTER_CENTER, text, font, ACCENT);
+    let palette = palette(ui);
+    painter.rect_filled(area, 0.0, palette.page.gamma_multiply(0.94));
+    folder(&painter, area.shrink(MARGIN), palette.ink);
+    let font = FontId::new(26.0, bold());
+    let center = area.center() + vec2(0.0, 12.0);
+    painter.text(
+        center,
+        Align2::CENTER_CENTER,
+        texts.drop_now,
+        font,
+        palette.page,
+    );
 }

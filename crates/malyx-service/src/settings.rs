@@ -17,6 +17,8 @@ pub struct Settings {
     pub quarantine: bool,
     /// Language of the application, such as `fr`. `None` follows the computer.
     pub language: Option<String>,
+    /// Colours of the application, `light` or `dark`. `None` follows the computer.
+    pub theme: Option<String>,
 }
 
 impl Default for Settings {
@@ -26,6 +28,7 @@ impl Default for Settings {
             folders: crate::downloads().into_iter().collect(),
             quarantine: true,
             language: None,
+            theme: None,
         }
     }
 }
@@ -72,6 +75,7 @@ mod tests {
             folders: vec!["a".into(), "é b".into()],
             quarantine: false,
             language: Some("fr".into()),
+            theme: Some("dark".into()),
         };
         chosen.save(&file).unwrap();
         assert_eq!(Settings::load(&file).unwrap(), chosen);

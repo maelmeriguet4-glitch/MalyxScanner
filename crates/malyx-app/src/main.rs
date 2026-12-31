@@ -15,6 +15,8 @@ mod tasks;
 #[cfg(test)]
 mod tests;
 mod text;
+#[cfg(not(windows))]
+mod theme;
 mod widgets;
 mod window;
 

@@ -17,6 +17,9 @@ GitHub makes the files, so nobody has to trust the computer of one person:
 3. After about half an hour, a draft appears on the releases page, with the packages and
    `SHA256SUMS`. Read it again, then publish it.
 
+Without Git, step 2 can be done on the website: create a release with a new tag, as a
+pre-release if the version has a `-`, and publish it. GitHub then adds the files to it.
+
 Before the draft, each package is installed, used and removed on Windows, Debian 12, Ubuntu
 22.04 and Fedora. The one of Windows is also installed above itself while the protection
 runs. A pull request that changes `packaging` does the same without making a draft.
