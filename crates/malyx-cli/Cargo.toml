@@ -19,6 +19,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 clap.workspace = true
 malyx-core.workspace = true
+malyx-known.workspace = true
 malyx-rules.workspace = true
 malyx-worker.workspace = true
 serde_json.workspace = true
@@ -27,5 +28,6 @@ walkdir.workspace = true
 [dev-dependencies]
 cfb.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tempfile.workspace = true
 zip.workspace = true

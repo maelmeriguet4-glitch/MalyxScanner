@@ -23,12 +23,18 @@ pub(crate) struct Summary {
     pub(crate) no_threat_found: usize,
     pub(crate) links_not_followed: usize,
     rules: usize,
+    known: usize,
     builtin_rules: bool,
     isolation: Isolation,
 }
 
 impl Summary {
-    pub(crate) fn new(rules: usize, builtin_rules: bool, isolation: Isolation) -> Self {
+    pub(crate) fn new(
+        rules: usize,
+        known: usize,
+        builtin_rules: bool,
+        isolation: Isolation,
+    ) -> Self {
         Self {
             malicious: 0,
             needs_review: 0,
@@ -36,6 +42,7 @@ impl Summary {
             no_threat_found: 0,
             links_not_followed: 0,
             rules,
+            known,
             builtin_rules,
             isolation,
         }
@@ -128,6 +135,7 @@ impl<W: Write> Output<W> {
                 "no_threat_found": summary.no_threat_found,
                 "links_not_followed": summary.links_not_followed,
                 "rules_loaded": summary.rules,
+                "known_malware_loaded": summary.known,
                 "isolation": summary.isolation,
             });
             writeln!(self.writer, "{line}")?;
@@ -146,6 +154,9 @@ impl<W: Write> Output<W> {
             )?;
         }
         writeln!(self.writer, "Detection rules loaded: {}.", summary.rules)?;
+        if summary.known > 0 {
+            writeln!(self.writer, "Known malware loaded: {}.", summary.known)?;
+        }
         if !summary.isolation.missing.is_empty() {
             writeln!(
                 self.writer,

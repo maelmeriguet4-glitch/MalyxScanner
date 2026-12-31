@@ -5,7 +5,8 @@
 mod output;
 mod sarif;
 
-use std::io::{self, Write};
+use std::fs::File;
+use std::io::{self, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -13,8 +14,9 @@ use std::time::Duration;
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use malyx_core::{Coverage, Gap, Report, Verdict};
+use malyx_known::Known;
 use malyx_rules::RuleSource;
-use malyx_worker::Scanner;
+use malyx_worker::{Detections, Scanner};
 use walkdir::WalkDir;
 
 use output::{Format, Output, Summary};
@@ -68,6 +70,11 @@ struct ScanArgs {
     #[arg(long, value_name = "FOLDER")]
     rules: Option<PathBuf>,
 
+    /// Report the files whose SHA-256 is in this text file, one per line. A name
+    /// can follow each of them, after a space.
+    #[arg(long, value_name = "FILE")]
+    known: Option<PathBuf>,
+
     /// Print one JSON object per line instead of text.
     #[arg(long)]
     json: bool,
@@ -103,13 +110,17 @@ fn main() -> ExitCode {
     }
 }
 
-fn start(rules: RuleSource, limit: Duration) -> anyhow::Result<Scanner> {
+fn start(detections: Detections, limit: Duration) -> anyhow::Result<Scanner> {
     let program = std::env::current_exe().context("this program cannot find itself")?;
-    Ok(Scanner::start(program, WORKER, rules, limit)?)
+    Ok(Scanner::start(program, WORKER, detections, limit)?)
 }
 
 fn self_test() -> anyhow::Result<u8> {
-    let mut scanner = start(RuleSource::Builtin, Duration::from_secs(1))?;
+    let detections = Detections {
+        rules: RuleSource::Builtin,
+        known: Known::default(),
+    };
+    let mut scanner = start(detections, Duration::from_secs(1))?;
     let attempts = scanner
         .test_isolation()
         .context("the test could not be done")?;
@@ -128,7 +139,13 @@ fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
         }
         None => RuleSource::Builtin,
     };
-    let mut scanner = start(rules, Duration::from_secs(args.timeout))?;
+    let known = match &args.known {
+        Some(path) => read_known(path)
+            .with_context(|| format!("the list {} could not be loaded", path.display()))?,
+        None => Known::default(),
+    };
+    let detections = Detections { rules, known };
+    let mut scanner = start(detections, Duration::from_secs(args.timeout))?;
 
     let format = if args.sarif {
         Format::Sarif
@@ -140,6 +157,7 @@ fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
     let mut output = Output::new(io::stdout().lock(), format);
     let mut summary = Summary::new(
         scanner.rule_count(),
+        scanner.known_count(),
         args.rules.is_none(),
         scanner.isolation().clone(),
     );
@@ -163,6 +181,10 @@ fn scan(args: &ScanArgs) -> anyhow::Result<Summary> {
     }
     output.summary(&summary)?.flush()?;
     Ok(summary)
+}
+
+fn read_known(path: &Path) -> anyhow::Result<Known> {
+    Ok(Known::from_text(BufReader::new(File::open(path)?))?)
 }
 
 /// A folder or file that could not even be listed still gets a report.

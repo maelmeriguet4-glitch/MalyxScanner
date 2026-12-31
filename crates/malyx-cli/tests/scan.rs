@@ -9,6 +9,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 fn malyx(folder: &Path, args: &[&str]) -> Output {
     let output = Command::new(env!("CARGO_BIN_EXE_malyx"))
@@ -132,6 +133,45 @@ fn scripts_are_read_once_decoded() {
         assert_eq!(text.contains("in decoded script"), place, "{text}");
         assert_eq!(text.contains("malyx/hidden-command"), place, "{text}");
         assert!(!text.contains("file inside"), "{text}");
+    }
+}
+
+#[test]
+fn files_of_the_given_list_need_a_review() {
+    let folder = tempfile::tempdir().unwrap();
+    let content = "This plays the part of a malware that everybody knows.";
+    fs::write(folder.path().join("a.txt"), content).unwrap();
+    fs::write(folder.path().join("b.txt"), "harmless").unwrap();
+    let sha256: String = Sha256::digest(content)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let list = format!("# Seen on a server\n{sha256} Example\n");
+    fs::write(folder.path().join("list.txt"), list).unwrap();
+
+    let output = malyx(
+        folder.path(),
+        &["scan", "--known", "list.txt", "a.txt", "b.txt"],
+    );
+    assert_eq!(output.status.code(), Some(3));
+    let text = text(&output);
+    assert!(
+        text.contains("In the list that you gave: Example."),
+        "{text}"
+    );
+    assert!(text.contains("NO THREAT FOUND b.txt"), "{text}");
+    assert!(text.contains("Known malware loaded: 1."), "{text}");
+}
+
+#[test]
+fn a_wrong_list_is_an_error() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(folder.path().join("list.txt"), "hello\n").unwrap();
+    for list in ["list.txt", "missing.txt"] {
+        let output = malyx(folder.path(), &["scan", "--known", list, "list.txt"]);
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(text(&output), "");
+        assert!(String::from_utf8_lossy(&output.stderr).contains(list));
     }
 }
 

@@ -21,8 +21,13 @@ pub(crate) const REQUEST_LIMIT: u32 = 256 * 1024 * 1024;
 /// Sent to the worker. `Load` comes first, and only once.
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) enum Request {
-    /// Prepares the rules.
-    Load { rules: RuleSource, limit_ms: u64 },
+    /// Prepares the rules. The list of known malware follows this message.
+    Load {
+        rules: RuleSource,
+        /// The list of known malware comes from the Malyx project.
+        known_trusted: bool,
+        limit_ms: u64,
+    },
     /// Analyses the open file that follows this message.
     Scan { size: u64 },
     /// Tries what must be impossible.
@@ -32,7 +37,7 @@ pub(crate) enum Request {
 /// Answer to the request that has the same place in the order.
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) enum Answer {
-    /// The worker is restricted and its rules are loaded.
+    /// The worker is restricted, and its rules and fingerprints are loaded.
     Ready { rules: usize, isolation: Isolation },
     /// The worker cannot work.
     CannotStart { reason: String },
@@ -87,15 +92,24 @@ impl Attempts {
     }
 }
 
-pub(crate) fn send<T: Serialize>(mut writer: impl Write, message: &T) -> io::Result<()> {
-    let body = serde_json::to_vec(message)?;
+pub(crate) fn send<T: Serialize>(writer: impl Write, message: &T) -> io::Result<()> {
+    send_bytes(writer, &serde_json::to_vec(message)?)
+}
+
+pub(crate) fn receive<T: DeserializeOwned>(reader: impl Read, limit: u32) -> io::Result<T> {
+    let body = receive_bytes(reader, limit)?;
+    serde_json::from_slice(&body).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// Same as [`send`], for something that is not JSON.
+pub(crate) fn send_bytes(mut writer: impl Write, body: &[u8]) -> io::Result<()> {
     let size = u32::try_from(body.len()).map_err(io::Error::other)?;
     writer.write_all(&size.to_le_bytes())?;
-    writer.write_all(&body)?;
+    writer.write_all(body)?;
     writer.flush()
 }
 
-pub(crate) fn receive<T: DeserializeOwned>(mut reader: impl Read, limit: u32) -> io::Result<T> {
+pub(crate) fn receive_bytes(mut reader: impl Read, limit: u32) -> io::Result<Vec<u8>> {
     let mut size = [0; 4];
     reader.read_exact(&mut size)?;
     let size = u32::from_le_bytes(size);
@@ -108,7 +122,10 @@ pub(crate) fn receive<T: DeserializeOwned>(mut reader: impl Read, limit: u32) ->
     let mut body = Vec::new();
     // The memory grows with what really arrives, not with what is announced.
     reader.take(size.into()).read_to_end(&mut body)?;
-    serde_json::from_slice(&body).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    if body.len() < size as usize {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "cut message"));
+    }
+    Ok(body)
 }
 
 #[cfg(test)]
