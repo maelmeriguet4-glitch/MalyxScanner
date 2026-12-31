@@ -201,13 +201,13 @@ Malyx and without the list of known malware.
 | Opening a file without starting it | 0.003 ms | 0.06 ms |
 
 On Windows, a program is refused until the end of its scan, but a script cannot be. This is how
-long a malicious file stays in the folder. Measured on Linux with 125 files, on the same
-computer:
+long a malicious file stays in the folder. Measured on Linux with 125 files on the same computer,
+and on the Windows of GitHub with 20 files and the installed program:
 
-| | Before 31 December 2026 | Now |
+| | Linux | Windows |
 |---|---:|---:|
-| Script, shortcut or installer (`.js`, `.vbs`, `.msi`) | 502 ms | 2 ms |
-| Other file | 502 ms | 502 ms |
+| Any file before version 5.0.0-beta.2, and those that are not scripts since | 502 ms | 509 to 521 ms |
+| Script, shortcut or installer (`.js`, `.vbs`, `.msi`) since this version | 2 ms | 7 to 36 ms |
 
 The service takes 2.5 MB of memory. The watch takes 29 MB while nothing starts, and 38 MB just
 after a start.
