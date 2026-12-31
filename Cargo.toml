@@ -24,9 +24,14 @@ malyx-worker = { path = "crates/malyx-worker" }
 aes = "0.9.4"
 aho-corasick = "1.1.5"
 anyhow = "1.0.105"
+arboard = { version = "3.7.0", default-features = false }
 bzip2 = "0.6.1"
 cfb = "0.17.0"
 clap = { version = "4.6.10", features = ["derive"] }
+egui = { version = "0.38.1", default-features = false }
+# Only X11 on Linux: files cannot be dropped in the window through Wayland yet.
+egui-winit = { version = "0.38.1", default-features = false, features = ["x11"] }
+x11rb = { version = "0.13.2", features = ["xtest"] }
 file-format = { version = "0.29.0", features = ["reader-cfb", "reader-exe", "reader-txt", "reader-zip"] }
 flate2 = { version = "1.2.0", default-features = false, features = ["zlib-rs"] }
 lzma-rust2 = { version = "0.27.0", default-features = false, features = ["std", "optimization", "xz"] }
@@ -36,18 +41,21 @@ memmap2 = "0.9.12"
 minisign = "0.11.0"
 minisign-verify = "0.3.2"
 miniz_oxide = "0.9.1"
+rfd = { version = "0.18.0", default-features = false }
 ruzstd = "0.9.1"
 semver = { version = "1.0.28", features = ["serde"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sevenz-rust2 = { version = "0.30.0", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
 sha2 = "0.11.3"
+softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen"] }
 tar = { version = "0.4.47", default-features = false }
 tempfile = "3.27.0"
 thiserror = "2.0.27"
 walkdir = "3.1.1"
 weezl = { version = "0.2.1", default-features = false, features = ["alloc"] }
 windows-sys = "0.101.0"
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11"] }
 yara-x = "1.25.0"
 # Exact version: reading an archive without keeping its whole list in memory is
 # still marked as unstable.

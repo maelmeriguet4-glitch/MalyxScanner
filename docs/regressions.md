@@ -27,19 +27,14 @@ File names refer to the
 | 16 | The EICAR test file is only "suspicious" | `risk_score.py:2` | `regression_16_eicar_is_a_proof` |
 | 17 | No YARA engine on recent Python versions | `requirements.txt:7` | `regression_01_every_rule_file_is_shipped`: the engine is part of the program |
 | 20 | Detections are lost when notifications are off | `app.py:483` | `regression_20_detections_are_written_even_if_nobody_listens` |
+| 21 | The window no longer closes after an alert | `app.py:527` | `the_window_scans_what_is_dropped_and_closes_after_an_alert`, in the real window |
+| 22 | Drag and drop does nothing (found by reading, not run) | `app.py:274` | The same one, and `regression_22_dropped_files_are_scanned` |
 | 26 | A rule that fails or takes too long counts as "nothing found" | `yara_scanner.py:94` | `an_invalid_rule_is_an_error_and_not_a_silent_skip`, `a_rule_that_never_ends_is_a_gap` |
 | 27 | Changing the watched folder during a scan makes every file "new" | `sentinel.py:391` | `regression_27_*` |
 | 28 | A watched folder that does not exist gives no error | `sentinel.py:310` | `regression_28_a_missing_folder_is_told` |
 | 29 | An access error on a file named `antivirus…` raises an alert | `sentinel.py:290` | `regression_29_a_name_is_not_an_alert` |
+| 30 | Quarantine freezes the window, 13 s for 100 MB | `remediation.py:51` | `regression_30_the_window_answers_during_a_quarantine` |
 | 31 | Restoring loses the Windows "comes from the Internet" mark | `remediation.py:180` | `regression_31_a_file_still_comes_from_internet` |
-
-## Milestone 3: application
-
-| No. | Error | Where it was |
-|---:|---|---|
-| 21 | The window no longer closes after an alert | `app.py:527` |
-| 22 | Drag and drop does nothing (found by reading, not run) | `app.py:274` |
-| 30 | Quarantine freezes the window, 13 s for 100 MB | `remediation.py:51` |
 
 ## Gone with the code
 

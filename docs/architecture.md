@@ -30,11 +30,10 @@ so no other code can forget it.
 | `malyx-update` | Checks who signed an update, then reads it. |
 | `malyx-sys` | Everything asked directly to the system: isolation, file mapping, signatures, safe removal, changes in folders. The only place where `unsafe` is allowed. |
 | `malyx-worker` | Both sides of a scan: the program that opens files, and the isolated process that looks inside. |
-| `malyx-service` | What the command and the future application share: watched folders, quarantine, history. |
+| `malyx-service` | What the command and the application share: watched folders, quarantine, history, updates, settings. |
 | `malyx-cli` | The `malyx` command. |
+| `malyx-app` | The application: the window, and the watch in the background. |
 | `xtask` | Development tasks, such as the memory benchmark. |
-
-Later: `malyx-gui`.
 
 ## Two processes
 
@@ -184,6 +183,34 @@ text with one SHA-256 per line, that a name can follow.
 
 This tells about a dangerous file, but does not prevent anyone from opening it before the end
 of the scan. That is the goal of milestone 4.
+
+## The application
+
+The program `malyx-app` runs as up to three kinds of processes:
+
+| Process | Started by | Ends |
+|---|---|---|
+| Window | The user, or the watch when it finds something | When it is closed, even during a scan |
+| `background` | The window, or the computer when it starts | When the user turns the protection off |
+| `worker` | The two others | With them, and one minute after the last scan of the window |
+
+- They speak through files in the folder of Malyx: settings, state of the watch, history,
+  quarantine. Nothing listens to the network. A lock, released by the system however a
+  process ends, prevents two windows or two watches.
+- Everything slow is done outside the thread that draws, so the window always answers. It
+  draws only when something changes.
+- The window is drawn by the processor, with [egui](https://github.com/emilk/egui). This
+  takes about 5 ms per image and 45 MB of memory, against 115 MB in our trial with OpenGL.
+  It also works on a computer without a graphics card.
+- Texts exist in English and in French, and the compiler refuses a text that lacks one of
+  them. The language of the computer is used unless the user chooses.
+- When the protection is turned on, Malyx starts with the computer: `Run` key of the user on
+  Windows, `~/.config/autostart` on Linux. Turning it off removes this. The rights of an
+  administrator are never needed.
+- Tests click in every page without a screen. Others open the real window, drop a file in it
+  and close it. CI runs them on both systems.
+- On Linux, the window goes through X11, or XWayland. Files are chosen with `zenity` or
+  `kdialog`, one of which nearly every desktop has.
 
 ## Quarantine
 

@@ -9,7 +9,8 @@
 //! - [`MappedFile`] reads a big file without keeping it in memory;
 //! - [`signature`] asks Windows who signed a program;
 //! - [`Removable`] removes a file, and never another one;
-//! - [`Changes`] tells what happens in a folder.
+//! - [`Changes`] tells what happens in a folder;
+//! - [`login`] starts a program when the user logs in to Windows.
 
 #[cfg(not(any(target_os = "linux", windows)))]
 compile_error!("Malyx only supports Windows and Linux: elsewhere, scans would not be isolated.");
@@ -26,9 +27,11 @@ mod mapped;
 use serde::{Deserialize, Serialize};
 
 pub use mapped::MappedFile;
+#[cfg(windows)]
+pub use platform::login;
 pub use platform::{
-    Changes, Channel, Removable, WorkerProcess, downloads, is_being_written, open, restrict,
-    signature,
+    Changes, Channel, Removable, WorkerProcess, downloads, is_being_written, language, open,
+    restrict, signature,
 };
 
 /// Memory the worker process may use. Beyond, it is stopped.

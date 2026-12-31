@@ -21,15 +21,14 @@
 ## Ce qui le distingue
 
 La plupart des analyseurs répondent « sain » ou donnent un score. Malyx dit ce qu'il a
-trouvé **et ce qu'il n'a pas pu regarder**. Le programme s'affiche en anglais pour
-l'instant :
+trouvé **et ce qu'il n'a pas pu regarder** :
 
-| Verdict affiché | Sens |
-|---|---|
-| `MALICIOUS` | Malveillant : au moins une preuve |
-| `NEEDS REVIEW` | À vérifier : des indices, mais aucune preuve |
-| `INCOMPLETE` | Analyse incomplète : une partie n'a pas été lue, et la raison est donnée |
-| `NO THREAT FOUND` | Aucune menace trouvée, et tout a été analysé |
+| Verdict | Dans le terminal | Sens |
+|---|---|---|
+| Malveillant | `MALICIOUS` | Au moins une preuve |
+| À vérifier | `NEEDS REVIEW` | Des indices, mais aucune preuve |
+| Incomplet | `INCOMPLETE` | Une partie n'a pas été lue, et la raison est donnée |
+| Aucune menace trouvée | `NO THREAT FOUND` | Tout a été analysé |
 
 - **Pas de preuve, pas d'accusation.** « Malveillant » exige une preuve testée. Des
   indices, même nombreux, vous demandent seulement de regarder. Aucune fausse alerte sur
@@ -57,6 +56,15 @@ l'instant :
   du projet. Une mise à jour modifiée ou plus ancienne est refusée
   ([comment](docs/updates.md)).
 
+## L'application
+
+<p align="center"><img src="docs/window.fr.png" width="780" alt="La fenêtre de Malyx, après une analyse"></p>
+
+Déposez des fichiers dans la fenêtre pour les analyser. Activez la protection, et ce qui arrive
+dans vos téléchargements est analysé en arrière-plan, même quand la fenêtre est fermée. Les
+fichiers malveillants vont tout seuls en quarantaine, et la fenêtre s'ouvre pour vous
+prévenir.
+
 ## Essayer
 
 Il n'y a pas encore de téléchargement. Avec [Rust](https://rustup.rs) installé :
@@ -75,7 +83,16 @@ Télécharger les malwares connus :
 cargo run --release --bin malyx -- update
 ```
 
-Analyser un fichier ou un dossier :
+Ouvrir l'application :
+
+```bash
+cargo run --release --bin malyx-app
+```
+
+Sous Linux, elle a besoin du paquet `libxkbcommon-x11`, appelé `libxkbcommon-x11-0` sur Debian
+et Ubuntu.
+
+Ou analyser un fichier ou un dossier dans le terminal :
 
 ```bash
 cargo run --release --bin malyx -- scan CHEMIN

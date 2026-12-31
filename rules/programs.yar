@@ -10,6 +10,7 @@ import "pe"
 rule malyx_hidden_code_injector {
     meta:
         description = "Its code is compressed or encrypted, and it can write its own code into other programs"
+        description_fr = "Son code est compressé ou chiffré, et il peut écrire son propre code dans d'autres programmes"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1055/"
         license = "Apache-2.0"
@@ -32,6 +33,7 @@ rule malyx_hidden_code_injector {
 rule malyx_password_thief {
     meta:
         description = "Reads the passwords kept by several browsers, and the data of other applications"
+        description_fr = "Lit les mots de passe gardés par plusieurs navigateurs, et les données d'autres applications"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1555/003/"
         license = "Apache-2.0"
@@ -51,6 +53,7 @@ rule malyx_password_thief {
 rule malyx_cryptocurrency_miner {
     meta:
         description = "Uses the computer to produce cryptocurrency. Normal only if you installed it yourself"
+        description_fr = "Utilise l'ordinateur pour produire de la cryptomonnaie. Normal seulement si vous l'avez installé vous-même"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1496/"
         license = "Apache-2.0"
@@ -69,6 +72,7 @@ rule malyx_cryptocurrency_miner {
 rule malyx_mimikatz {
     meta:
         description = "Mimikatz, a tool that extracts Windows passwords. Normal only during a security audit"
+        description_fr = "Mimikatz, un outil qui extrait les mots de passe de Windows. Normal seulement pendant un audit de sécurité"
         strength = "hint"
         reference = "https://github.com/gentilkiwi/mimikatz"
         license = "Apache-2.0"
@@ -84,6 +88,7 @@ rule malyx_mimikatz {
 rule malyx_shortcut_runs_a_command {
     meta:
         description = "Shortcut that runs a hidden or downloaded command instead of opening a document"
+        description_fr = "Raccourci qui lance une commande cachée ou téléchargée au lieu d'ouvrir un document"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1204/002/"
         license = "Apache-2.0"

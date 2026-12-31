@@ -4,6 +4,7 @@
 rule malyx_hidden_powershell {
     meta:
         description = "Runs PowerShell in a hidden window, with a command that is encoded or downloaded"
+        description_fr = "Lance PowerShell dans une fenêtre cachée, avec une commande encodée ou téléchargée"
         strength = "hint"
         license = "Apache-2.0"
     strings:
@@ -16,6 +17,7 @@ rule malyx_hidden_powershell {
 rule malyx_script_dropper {
     meta:
         description = "Script that downloads a file, saves it and runs it"
+        description_fr = "Script qui télécharge un fichier, l'enregistre et le lance"
         strength = "hint"
         license = "Apache-2.0"
     strings:
@@ -37,6 +39,7 @@ rule malyx_script_dropper {
 rule malyx_deletes_backups {
     meta:
         description = "Holds several commands that delete backups, as ransomware does before encrypting files"
+        description_fr = "Contient plusieurs commandes qui suppriment les sauvegardes, comme le font les rançongiciels avant de chiffrer les fichiers"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1490/"
         license = "Apache-2.0"
@@ -54,6 +57,7 @@ rule malyx_deletes_backups {
 rule malyx_reverse_shell {
     meta:
         description = "Small script that gives control of this computer to another one"
+        description_fr = "Petit script qui donne le contrôle de cet ordinateur à un autre"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1059/004/"
         license = "Apache-2.0"
@@ -73,6 +77,7 @@ rule malyx_reverse_shell {
 rule malyx_web_shell {
     meta:
         description = "Web page that runs any command sent by a visitor"
+        description_fr = "Page web qui exécute n'importe quelle commande envoyée par un visiteur"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1505/003/"
         license = "Apache-2.0"
@@ -87,6 +92,7 @@ rule malyx_web_shell {
 rule malyx_ransom_note {
     meta:
         description = "Says that your files were encrypted and asks for money, as a ransom note does"
+        description_fr = "Dit que vos fichiers ont été chiffrés et demande de l'argent, comme une demande de rançon"
         strength = "hint"
         license = "Apache-2.0"
     strings:
@@ -109,6 +115,7 @@ rule malyx_ransom_note {
 rule malyx_packed_powershell {
     meta:
         description = "PowerShell script that unpacks or decrypts another script and runs it, without writing it to the disk"
+        description_fr = "Script PowerShell qui déballe ou déchiffre un autre script et le lance, sans l'écrire sur le disque"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1027/"
         license = "Apache-2.0"
@@ -129,6 +136,7 @@ rule malyx_packed_powershell {
 rule malyx_script_loads_a_program {
     meta:
         description = "PowerShell script that runs a program without writing it to the disk"
+        description_fr = "Script PowerShell qui lance un programme sans l'écrire sur le disque"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1620/"
         license = "Apache-2.0"
@@ -150,6 +158,7 @@ rule malyx_script_loads_a_program {
 rule malyx_turns_off_protection {
     meta:
         description = "Commands that turn off the antivirus of Windows"
+        description_fr = "Commandes qui désactivent l'antivirus de Windows"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1562/001/"
         license = "Apache-2.0"
@@ -175,6 +184,7 @@ rule malyx_turns_off_protection {
 rule malyx_download_by_a_windows_tool {
     meta:
         description = "Uses a tool of Windows to run or download something from Internet, so that nothing else has to be installed"
+        description_fr = "Utilise un outil de Windows pour lancer ou télécharger quelque chose depuis Internet, sans rien avoir à installer"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1218/"
         license = "Apache-2.0"
@@ -193,6 +203,7 @@ rule malyx_download_by_a_windows_tool {
 rule malyx_scrambled_script {
     meta:
         description = "Script made unreadable on purpose, and that can start programs"
+        description_fr = "Script rendu illisible exprès, et qui peut lancer des programmes"
         strength = "hint"
         reference = "https://attack.mitre.org/techniques/T1027/010/"
         license = "Apache-2.0"

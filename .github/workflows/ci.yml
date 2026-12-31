@@ -27,9 +27,31 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install what the window needs
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-0 xvfb
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
+      # One at a time: they share the screen and the mouse.
+      - name: Use the real window
+        shell: bash
+        env:
+          MALYX_SCREENS: ${{ runner.temp }}
+        run: |
+          test="cargo test --workspace --locked --test window -- --ignored --test-threads=1"
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1280x800x24" $test
+          else
+            $test
+          fi
+      - name: Keep the images of the window
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: window-${{ matrix.os }}
+          path: ${{ runner.temp }}/*.ppm
+          retention-days: 7
       - name: Check that the analysis process is isolated
         run: cargo run --locked --bin malyx -- self-test
 

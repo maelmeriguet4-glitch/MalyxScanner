@@ -2,6 +2,7 @@
 //! everything here is `unsafe`; keep each block short and explained.
 
 mod changes;
+pub mod login;
 mod process;
 mod removable;
 mod trust;
@@ -15,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{ERROR_SHARING_VIOLATION, HANDLE};
+use windows_sys::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
 use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenIsAppContainer};
 use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
 use windows_sys::Win32::System::Com::CoTaskMemFree;
@@ -67,6 +69,20 @@ pub fn downloads() -> Option<PathBuf> {
     // SAFETY: given by the call above, and not used after this.
     unsafe { CoTaskMemFree(path.cast()) };
     found
+}
+
+/// The language of the windows of the system, such as `fr-FR`.
+#[allow(unsafe_code)]
+pub fn language() -> Option<String> {
+    // Longest name, with the zero at the end.
+    let mut name = [0_u16; 85];
+    // SAFETY: the pointer and the size describe the same local variable.
+    let length = unsafe {
+        let language = GetUserDefaultUILanguage().into();
+        LCIDToLocaleName(language, name.as_mut_ptr(), name.len() as i32, 0)
+    };
+    let length = usize::try_from(length).ok()?.checked_sub(1)?;
+    Some(String::from_utf16_lossy(&name[..length]))
 }
 
 /// Checks that this process really is restricted.

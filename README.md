@@ -62,6 +62,14 @@ NEEDS REVIEW    Downloads/photo.jpg
 - **Signed updates.** New rules and known malware can only come from the project. A modified
   or older update is refused ([how](docs/updates.md)).
 
+## The application
+
+<p align="center"><img src="docs/window.png" width="780" alt="The window of Malyx, after a scan"></p>
+
+Drop files in the window to scan them. Turn the protection on, and what arrives in your
+downloads is scanned in the background, even when the window is closed. Malicious files go to
+quarantine by themselves, and the window opens to tell you.
+
 ## Try it
 
 There is no download yet. With [Rust](https://rustup.rs) installed:
@@ -80,7 +88,16 @@ Download the known malware:
 cargo run --release --bin malyx -- update
 ```
 
-Scan a file or a folder:
+Open the application:
+
+```bash
+cargo run --release --bin malyx-app
+```
+
+On Linux, it needs the package `libxkbcommon-x11`, called `libxkbcommon-x11-0` on Debian and
+Ubuntu.
+
+Or scan a file or a folder in the terminal:
 
 ```bash
 cargo run --release --bin malyx -- scan PATH
