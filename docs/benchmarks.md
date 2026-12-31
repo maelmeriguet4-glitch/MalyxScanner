@@ -5,9 +5,9 @@
 **Question:** can the YARA-X engine stay under 200 MB with thousands of rules,
 whatever the size of the file?
 
-**Answer: yes.** With 5,000 rules, the worst case is 168 MB on Windows and 180 MB on
-Linux, for an archive that fills the memory reserved for it. Other files need at most
-78 MB on Windows and 98 MB on Linux. A 2 GB file needs 67 MB on Linux; that size has not
+**Answer: yes.** With 5,000 rules, the worst case is 168 MB on Windows, for an archive that
+fills the memory reserved for it, and 184 MB on Linux, for a script made of one long text
+in base64. Ordinary files need at most 78 MB on Windows and 98 MB on Linux. A 2 GB file needs 67 MB on Linux; that size has not
 been measured on Windows.
 
 The CI job named `measures` repeats this on both systems for every change, up to
@@ -88,6 +88,21 @@ made to fill the memory reserved for contents.
 | Old Office file of 1.8 GB | 1,814 | 82 | 140 |
 | RTF of 1.8 GB | 1,827 | 47 | 79 |
 
+### Scripts
+
+With 5,000 rules on Linux. These scripts are made to need as much memory or time as
+possible when they are decoded.
+
+| Script | Size (MB) | Scan (ms) | Private (MB) | Displayed (MB) |
+|---|---:|---:|---:|---:|
+| JavaScript with one long text in base64 | 29 | 1,566 | 165 | 184 |
+| PowerShell that makes a text 10 times longer, 1,000 times | 0.03 | 286 | 157 | 176 |
+| JavaScript with 2 million texts to decode | 67 | 2,051 | 97 | 152 |
+| JavaScript with 7 million texts to decode | 238 | 4,234 | 97 | 153 |
+| PowerShell with 40 compressed texts of 105 MB | 11 | 482 | 100 | 121 |
+| PowerShell in UTF-16 with 1.2 million texts to decode | 62 | 1,574 | 71 | 90 |
+| PowerShell with a loop inside a loop | 0.001 | 4,378 | 56 | 74 |
+
 ### Files built to do harm
 
 Measured on Linux with the built-in rules, on 30 December 2026. None of them stops the
@@ -109,6 +124,10 @@ scan. All are reported as incomplete, except the million empty ZIP files.
 
 Besides, 111,000 archives and 32,000 documents of all formats were damaged at random
 places. Not one of them stopped the analysis process.
+
+The reader of scripts was tried with 60,000 damaged scripts, and with 20,667 texts that
+repeat two symbols thousands of times. The second trial found a crash, now fixed and
+tested. None of these texts of 200 KB needs more than 0.3 s.
 
 ### What else was learned
 
@@ -141,30 +160,48 @@ some of which are not compatible with ours, so they are not included here.
 
 **Question:** does Malyx accuse harmless software?
 
-**Answer: not once in 259,896 files, nor in the 1,125,396 files found inside them.** CI repeats
-this for every change, with a smaller set of documents. It fails if a single file is called
+**Answer: not once in 391,668 files, nor in the 1,207,317 files found inside them.** CI repeats
+this for every change, with a smaller set of documents and without the packages. It fails if a single file is called
 malicious, or if more than 0.5 % need a review.
 
-| 30 December 2026 | Files | Files inside | Malicious | To review | Incomplete |
+| December 2026 | Files | Files inside | Malicious | To review | Incomplete |
 |---|---:|---:|---:|---:|---:|
 | Windows: System32, Git, PowerShell, Windows Kits | 43,292 | 517,885 | 0 | 0 | 72 |
-| Linux: `/usr/bin`, `/usr/lib`, `/usr/share`, `/etc` | 199,984 | 536,948 | 0 | 0 | 32 |
-| Documents: test files of Apache POI, PDFBox and Tika, and of 29 Python libraries | 16,620 | 70,563 | 0 | 3 | 153 |
+| Linux: `/usr/bin`, `/usr/lib`, `/usr/share`, `/etc` | 199,984 | 536,949 | 0 | 0 | 32 |
+| Documents: test files of Apache POI, PDFBox and Tika, and of 29 Python libraries | 16,620 | 70,607 | 0 | 3 | 154 |
+| Packages with many scripts, from npm, NuGet and PyPI | 131,772 | 81,876 | 0 | 4 | 12 |
 
-The three documents to review do hold a program or a shortcut: the answer is right.
+The files of Windows were counted on 30 December, with 23 rules, and the others on
+31 December, with 28.
+
+The three documents to review do hold a program or a shortcut: the answer is right. The
+four files to review in the packages are two Python scripts, each counted alone and in its
+archive. One does turn off the antivirus of a test computer. The other downloads a program
+and starts it, to install a tool.
 
 "Incomplete" files are in formats that are not opened yet, or cannot be read. Before
 archives were opened, there were 1,535 of them on Windows and 16,606 on Linux. Many of the
-153 documents were damaged or locked on purpose by the authors of these tests.
+154 documents were damaged or locked on purpose by the authors of these tests.
 
 On Windows, 11,440 programs have a valid signature, 1,020 have none, and 6 have one that
 Windows does not trust.
 
-This says nothing about how much malware is found. With 23 rules, that is very little.
+This says nothing about how much malware is found. With 28 rules, that is very little.
 
 The macros of 29 real documents were also compared with those that the `oletools` project
 reads: all 332 are identical. The 23,046 contents that `qpdf` reads in 522 PDF files were
 all found as well.
+
+Scripts are decoded without being run, so the results were compared with those of the real
+programs. Not one is wrong.
+
+| Compared with | Expressions | Same result | Not decoded | Wrong |
+|---|---:|---:|---:|---:|
+| Node.js 22 | 20,000 | 18,848 | 1,152 | 0 |
+| PowerShell 7 | 11,895 | 11,785 | 110 | 0 |
+
+There was no such comparison for VBScript, which only runs on Windows. In 124,000 harmless
+scripts and texts (1.6 GB), not one hides a dangerous word.
 
 To look for false alarms on your own computer:
 
