@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 aes.workspace = true
+aho-corasick.workspace = true
 bzip2.workspace = true
 file-format.workspace = true
 flate2.workspace = true

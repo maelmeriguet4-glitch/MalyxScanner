@@ -93,6 +93,8 @@ struct Tally {
     signatures: BTreeMap<String, usize>,
     files_inside: u64,
     alarms: Vec<String>,
+    /// Files that Malyx gave up on.
+    too_big: Vec<String>,
 }
 
 impl Tally {
@@ -129,6 +131,10 @@ impl Tally {
                 None => ("", gap),
             };
             let kind = format!("{place}{}", text(&gap["kind"]));
+            if kind == "too_much_content" {
+                self.too_big
+                    .push(format!("| `{}` |", text(&report["path"])));
+            }
             *self.gaps.entry(kind).or_default() += 1;
         }
         for evidence in report["evidence"].as_array().into_iter().flatten() {
@@ -153,6 +159,7 @@ impl Tally {
         }
         self.files_inside += other.files_inside;
         self.alarms.extend(other.alarms);
+        self.too_big.extend(other.too_big);
     }
 
     fn files(&self) -> usize {
@@ -184,12 +191,20 @@ impl Tally {
             }
             println!();
         }
-        if !self.alarms.is_empty() {
-            println!("| False alarm | File | Inside |\n|---|---|---|");
-            for line in self.alarms.iter().take(LISTED) {
-                println!("{line}");
+        for (title, lines) in [
+            (
+                "| False alarm | File | Inside |\n|---|---|---|",
+                &self.alarms,
+            ),
+            ("| Too much content |\n|---|", &self.too_big),
+        ] {
+            if !lines.is_empty() {
+                println!("{title}");
+                for line in lines.iter().take(LISTED) {
+                    println!("{line}");
+                }
+                println!("\n{} in total.\n", lines.len());
             }
-            println!("\n{} in total.", self.alarms.len());
         }
     }
 

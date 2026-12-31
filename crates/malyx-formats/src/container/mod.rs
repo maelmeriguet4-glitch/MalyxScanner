@@ -15,6 +15,7 @@ mod pdf;
 mod pdf_filters;
 mod pdf_password;
 mod rtf;
+mod script;
 mod seven_zip;
 mod stream;
 mod zip;
@@ -23,7 +24,7 @@ use std::cell::Cell;
 use std::io::{self, Read};
 use std::time::{Duration, Instant};
 
-use malyx_core::Gap;
+use malyx_core::{Evidence, Gap};
 
 /// Memory for the content of containers, all levels together. With the rules
 /// and the rest, the process stays under 200 MB.
@@ -53,6 +54,13 @@ pub trait Visitor {
     /// A part of a document, such as its text or its styles. It is no file of
     /// its own: a container is only looked for at its beginning.
     fn part(&mut self, name: &str, bytes: &[u8]);
+
+    /// The same content as the container, once what it hides was decoded. What
+    /// the rules already found is not told twice.
+    fn decoded(&mut self, name: &str, bytes: &[u8]);
+
+    /// Something suspicious in the way the container is made.
+    fn evidence(&mut self, evidence: Evidence);
 
     /// Something that could not be read: the file `name`, or the container
     /// itself.
@@ -177,6 +185,8 @@ pub enum Container {
     ZipAtEnd,
     /// A 7z placed after something else, at this position.
     SevenZipAt(usize),
+    /// Text, which can be a script that hides what it does.
+    Script,
 }
 
 impl Container {
@@ -196,12 +206,15 @@ impl Container {
                 all.extend(seven_zip::find(bytes).map(Self::SevenZipAt));
             }
         }
+        if first.is_none() && script::is_text(bytes) {
+            all.push(Self::Script);
+        }
         all
     }
 
     /// The whole file is this container, and not only a part of it.
     pub fn is_whole(self) -> bool {
-        !matches!(self, Self::ZipAtEnd | Self::SevenZipAt(_))
+        !matches!(self, Self::ZipAtEnd | Self::SevenZipAt(_) | Self::Script)
     }
 
     /// What starts with the first byte, whatever follows.
@@ -247,6 +260,7 @@ impl Container {
             Self::Rtf => rtf::open(bytes, budget, visitor),
             Self::OneNote => one_note::open(bytes, budget, visitor),
             Self::Pdf => pdf::open(bytes, budget, visitor),
+            Self::Script => script::open(bytes, budget, visitor),
             Self::Tar => stream::open_tar(bytes, budget, visitor),
             Self::Gzip | Self::Bzip2 | Self::Xz | Self::Zstd => {
                 stream::open_compressed(self, bytes, budget, visitor);

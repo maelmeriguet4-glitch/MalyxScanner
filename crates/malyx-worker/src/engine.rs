@@ -145,7 +145,8 @@ impl Walk<'_, '_> {
         let is_document = usize::from(is_document(file_type));
         self.documents += is_document;
         for container in containers {
-            if self.path.len() < DEPTH {
+            // A script holds no other container.
+            if self.path.len() < DEPTH || container == Container::Script {
                 container.open(bytes, self.budget, self);
             } else {
                 self.add_gap(Gap::TooMuchContent);
@@ -216,6 +217,30 @@ impl Visitor for Walk<'_, '_> {
             Err(error) => self.add_gap(unreadable(error)),
         }
         self.path.pop();
+    }
+
+    fn decoded(&mut self, name: &str, bytes: &[u8]) {
+        let place = inside(&self.path);
+        let known: Vec<String> = self
+            .hints
+            .iter()
+            .chain(&self.proofs)
+            .filter(|evidence| evidence.inside == place)
+            .map(|evidence| evidence.id.clone())
+            .collect();
+        self.path.push(name.to_owned());
+        match self.matcher.scan_until(bytes, self.budget.deadline()) {
+            Ok(mut found) => {
+                found.retain(|evidence| !known.contains(&evidence.id));
+                self.add_evidence(found);
+            }
+            Err(gap) => self.add_gap(gap),
+        }
+        self.path.pop();
+    }
+
+    fn evidence(&mut self, evidence: Evidence) {
+        self.add_evidence([evidence]);
     }
 
     fn gap(&mut self, name: Option<&str>, gap: Gap) {

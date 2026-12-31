@@ -1482,6 +1482,7 @@ name = "malyx-formats"
 version = "4.0.0-alpha.0"
 dependencies = [
  "aes",
+ "aho-corasick",
  "bzip2",
  "cfb",
  "file-format",

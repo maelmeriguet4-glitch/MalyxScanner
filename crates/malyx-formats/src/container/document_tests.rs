@@ -509,6 +509,14 @@ impl Visitor for Counter {
         }
     }
 
+    fn decoded(&mut self, name: &str, _: &[u8]) {
+        panic!("{name} is not a script");
+    }
+
+    fn evidence(&mut self, _: Evidence) {
+        panic!("nothing is suspicious");
+    }
+
     fn gap(&mut self, _: Option<&str>, _: Gap) {
         self.gaps += 1;
     }
