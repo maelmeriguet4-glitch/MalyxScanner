@@ -70,16 +70,21 @@ Drop files in the window to scan them. Turn the protection on, and what arrives 
 downloads is scanned in the background, even when the window is closed. Malicious files go to
 quarantine by themselves, and the window opens to tell you.
 
+**In the watched folders, no new program starts before the end of its scan.** On Windows, you
+may have to open it again a few seconds later. On Linux, it just starts a moment later: this
+needs the package for Fedora or Debian. It uses no driver, and
+[it has limits](docs/architecture.md#preventing-the-start-of-a-file).
+
 ## Install
 
-Take the last 4.0 on the [releases page](https://github.com/maelmeriguet4-glitch/MalyxScanner/releases):
+Take the last version on the [releases page](https://github.com/maelmeriguet4-glitch/MalyxScanner/releases):
 
 | System | File |
 |---|---|
 | Windows 10 and 11 | `malyx-…-windows-setup.exe` |
 | Fedora, openSUSE | `malyx-…-linux-x86_64.rpm` |
 | Debian 12, Ubuntu 22.04, Mint 21 and later | `malyx-…-linux-x86_64.deb` |
-| Other Linux | `malyx-…-linux-x86_64.tar.gz`, to extract anywhere |
+| Other Linux | `malyx-…-linux-x86_64.tar.gz`, to extract anywhere. Without the blocking |
 
 Then open **Malyx** from the menu of your computer. The packages also bring the `malyx`
 command. On Windows, it is in `%LOCALAPPDATA%\Programs\Malyx`.
@@ -175,7 +180,7 @@ moved without you, and neither are the files of the system.
 | 1 | 4.0 alpha: first rules, isolated scan process, Windows signatures | Done |
 | 2 | 4.0 beta: archives, Office, PDF, scripts, signed updates, first list of known malware | Done |
 | 3 | 4.0: application, watched folders, quarantine | Done |
-| 4 | 5.0: blocking before execution, without a kernel driver | |
+| 4 | 5.0: blocking before execution, without a kernel driver | Done |
 | 5 | 6.0: full antivirus, if the project gathers enough maintainers | |
 
 Until milestone 5, Malyx is a complement to your antivirus, not a replacement.

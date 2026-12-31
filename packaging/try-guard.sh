@@ -5,7 +5,8 @@ set -euo pipefail
 
 export XDG_DATA_HOME
 XDG_DATA_HOME=$(mktemp -d)
-watched=$(mktemp -d)
+# The service cannot see this folder: it only receives the files.
+watched=$(mktemp -d -p "$HOME")
 trap 'kill "$watch" 2> /dev/null || true' EXIT
 
 mkdir "$XDG_DATA_HOME/malyx"
