@@ -25,6 +25,10 @@ const RECEIVED: u8 = 0x10;
 
 /// The right to start a file.
 const START_IT: u32 = 0x20;
+/// The same, with a right that means something only for a folder. This is how the
+/// refusals of [`held`] are recognised: nobody writes that, and Windows does not
+/// always tell which ones come from the folder.
+const HELD: u32 = 0x60;
 /// Everyone, `S-1-1-0`.
 const EVERYONE: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
 
@@ -35,23 +39,22 @@ pub(crate) enum Kind {
 }
 
 /// "Everyone: may not start it", with these flags.
-fn refusal(flags: u8) -> Vec<u8> {
+fn refusal(rights: u32, flags: u8) -> Vec<u8> {
     let size = 8 + EVERYONE.len();
     let mut entry = vec![DENIED, flags];
     entry.extend((size as u16).to_le_bytes());
-    entry.extend(START_IT.to_le_bytes());
+    entry.extend(rights.to_le_bytes());
     entry.extend(EVERYONE);
     entry
 }
 
-fn is_refusal(entry: &[u8], kind: Kind) -> bool {
-    match kind {
-        // One that the user wrote on the file itself is never touched.
-        Kind::File => entry == refusal(RECEIVED),
-        Kind::Folder => [0, RECEIVED]
-            .iter()
-            .any(|received| entry == refusal(TO_FILES | NOT_HERE | received)),
-    }
+/// Added by [`held`], or received from it.
+fn is_held(entry: &[u8], kind: Kind) -> bool {
+    let flags = match kind {
+        Kind::File => 0,
+        Kind::Folder => TO_FILES | NOT_HERE,
+    };
+    entry == refusal(HELD, flags) || entry == refusal(HELD, flags | RECEIVED)
 }
 
 /// Nobody can start this file, or what will be created in this folder. `None` if
@@ -59,20 +62,20 @@ fn is_refusal(entry: &[u8], kind: Kind) -> bool {
 pub(crate) fn held(permissions: &[u8], kind: Kind) -> Result<Option<Vec<u8>>, &'static str> {
     let permissions = Permissions::read(permissions)?;
     let entries = permissions.entries()?;
-    if entries.iter().any(|one| is_refusal(one, kind)) {
+    if entries.iter().any(|one| is_held(one, kind)) {
         return Ok(None);
     }
     let mut all = entries.to_vec();
     match kind {
         // Refusals come first.
         Kind::Folder => {
-            let new = refusal(TO_FILES | NOT_HERE);
+            let new = refusal(HELD, TO_FILES | NOT_HERE);
             all.insert(0, &new);
             permissions.write(&all).map(Some)
         }
         // As if the folder had given it: after those of the file itself.
         Kind::File => {
-            let new = refusal(RECEIVED);
+            let new = refusal(HELD, RECEIVED);
             let received = entries.iter().position(|one| one[1] & RECEIVED != 0);
             all.insert(received.unwrap_or(entries.len()), &new);
             permissions.write(&all).map(Some)
@@ -84,13 +87,13 @@ pub(crate) fn held(permissions: &[u8], kind: Kind) -> Result<Option<Vec<u8>>, &'
 /// so.
 pub(crate) fn refused(permissions: &[u8]) -> Result<Option<Vec<u8>>, &'static str> {
     let permissions = Permissions::read(permissions)?;
-    let new = refusal(0);
+    let new = refusal(START_IT, 0);
     let entries = permissions.entries()?;
     if entries.contains(&new.as_slice()) {
         return Ok(None);
     }
     let mut all = vec![new.as_slice()];
-    all.extend(entries.iter().filter(|one| !is_refusal(one, Kind::File)));
+    all.extend(entries.iter().filter(|one| !is_held(one, Kind::File)));
     permissions.write(&all).map(Some)
 }
 
@@ -100,7 +103,7 @@ pub(crate) fn allowed(permissions: &[u8], kind: Kind) -> Result<Option<Vec<u8>>,
     let permissions = Permissions::read(permissions)?;
     let entries = permissions.entries.as_deref().unwrap_or_default();
     let mut left = entries.to_vec();
-    left.retain(|entry| !is_refusal(entry, kind));
+    left.retain(|entry| !is_held(entry, kind));
     if left.len() == entries.len() {
         return Ok(None);
     }
@@ -217,7 +220,7 @@ mod tests {
     fn a_folder_is_held_then_released() {
         let before = permissions(AUTO_INHERITED, &[OTHER]);
         let during = held(&before, Kind::Folder).unwrap().unwrap();
-        assert_eq!(entries(&during), [&refusal(0x09), OTHER]);
+        assert_eq!(entries(&during), [&refusal(HELD, 0x09), OTHER]);
         assert_eq!(held(&during, Kind::Folder).unwrap(), None);
         let after = allowed(&during, Kind::Folder).unwrap().unwrap();
         assert_eq!(after, before);
@@ -226,11 +229,16 @@ mod tests {
 
     #[test]
     fn what_a_file_received_is_taken_away_and_nothing_else() {
-        let written_by_the_user = refusal(0);
-        let received = refusal(RECEIVED);
-        let before = permissions(PROTECTED, &[&written_by_the_user, &received, OTHER]);
+        let own = refusal(START_IT, 0);
+        // Some folders give permissions without telling that they do.
+        for flags in [RECEIVED, 0] {
+            let received = refusal(HELD, flags);
+            let before = permissions(0, &[&own, &received, OTHER]);
+            let after = allowed(&before, Kind::File).unwrap().unwrap();
+            assert_eq!(entries(&after), [&own, OTHER]);
+        }
+        let before = permissions(PROTECTED, &[&own, &refusal(HELD, RECEIVED), OTHER]);
         let after = allowed(&before, Kind::File).unwrap().unwrap();
-        assert_eq!(entries(&after), [&written_by_the_user, OTHER]);
         assert_eq!(allowed(&after, Kind::File).unwrap(), None);
         // The one of a file means something else on a folder.
         assert_eq!(allowed(&before, Kind::Folder).unwrap(), None);
@@ -241,15 +249,18 @@ mod tests {
 
     #[test]
     fn a_file_is_held_then_refused_for_good() {
-        let own = refusal(0x02);
+        let own = refusal(START_IT, 0x02);
         let before = permissions(AUTO_INHERITED, &[&own, OTHER, OTHER]);
         let during = held(&before, Kind::File).unwrap().unwrap();
-        assert_eq!(entries(&during), [&own, &refusal(RECEIVED), OTHER, OTHER]);
+        assert_eq!(
+            entries(&during),
+            [&own, &refusal(HELD, RECEIVED), OTHER, OTHER]
+        );
         assert_eq!(held(&during, Kind::File).unwrap(), None);
         assert_eq!(allowed(&during, Kind::File).unwrap(), Some(before));
 
         let after = refused(&during).unwrap().unwrap();
-        assert_eq!(entries(&after), [&refusal(0), &own, OTHER, OTHER]);
+        assert_eq!(entries(&after), [&refusal(START_IT, 0), &own, OTHER, OTHER]);
         assert_eq!(refused(&after).unwrap(), None);
         assert_eq!(allowed(&after, Kind::File).unwrap(), None);
     }
