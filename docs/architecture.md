@@ -211,9 +211,9 @@ What this does not do:
 
 - A program that reads a script to run it does not "start" it. A double click on a `.bat` file
   is refused, but not `cmd /c file.bat`, nor `.js`, `.vbs` or `.msi` files. A program that opens
-  one of them in the few milliseconds before its scan is faster than Malyx. To close this too,
-  a part of Malyx would have to run inside PowerShell and Office (AMSI): this needs the rights
-  of an administrator, and one mistake there would stop them.
+  one of them in the first hundredths of a second, before its scan, is faster than Malyx. To
+  close this too, a part of Malyx would have to run inside PowerShell and Office (AMSI): this
+  needs the rights of an administrator, and one mistake there would stop them.
 - Drives without permissions, such as most USB sticks, cannot prevent anything. The Protection
   page tells it.
 - A file that changes after its scan is scanned again, but it can be started meanwhile.

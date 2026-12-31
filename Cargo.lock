@@ -2376,7 +2376,7 @@ checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
 name = "malyx-app"
-version = "5.0.0-beta.1"
+version = "5.0.0-beta.2"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2398,7 +2398,7 @@ dependencies = [
 
 [[package]]
 name = "malyx-cli"
-version = "5.0.0-beta.1"
+version = "5.0.0-beta.2"
 dependencies = [
  "anyhow",
  "cfb",
@@ -2418,7 +2418,7 @@ dependencies = [
 
 [[package]]
 name = "malyx-core"
-version = "5.0.0-beta.1"
+version = "5.0.0-beta.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -2426,7 +2426,7 @@ dependencies = [
 
 [[package]]
 name = "malyx-formats"
-version = "5.0.0-beta.1"
+version = "5.0.0-beta.2"
 dependencies = [
  "aes",
  "aho-corasick",
@@ -2450,7 +2450,7 @@ dependencies = [
 
 [[package]]
 name = "malyx-guard"
-version = "5.0.0-beta.1"
+version = "5.0.0-beta.2"
 dependencies = [
  "malyx-sys",
  "tempfile",
@@ -2458,14 +2458,14 @@ dependencies = [
 
 [[package]]
 name = "malyx-known"
-version = "5.0.0-beta.1"
+version = "5.0.0-beta.2"
 dependencies = [
  "thiserror 2.0.27",
 ]
 
 [[package]]
 name = "malyx-rules"
-version = "5.0.0-beta.1"
+version = "5.0.0-beta.2"
 dependencies = [
  "malyx-core",
  "miniz_oxide",
@@ -2478,7 +2478,7 @@ dependencies = [
 
 [[package]]
 name = "malyx-service"
-version = "5.0.0-beta.1"
+version = "5.0.0-beta.2"
 dependencies = [
  "malyx-core",
  "malyx-rules",
@@ -2495,7 +2495,7 @@ dependencies = [
 
 [[package]]
 name = "malyx-sys"
-version = "5.0.0-beta.1"
+version = "5.0.0-beta.2"
 dependencies = [
  "landlock",
  "libc",
@@ -2510,7 +2510,7 @@ dependencies = [
 
 [[package]]
 name = "malyx-update"
-version = "5.0.0-beta.1"
+version = "5.0.0-beta.2"
 dependencies = [
  "malyx-known",
  "malyx-rules",
@@ -2525,7 +2525,7 @@ dependencies = [
 
 [[package]]
 name = "malyx-worker"
-version = "5.0.0-beta.1"
+version = "5.0.0-beta.2"
 dependencies = [
  "malyx-core",
  "malyx-formats",
@@ -5444,7 +5444,7 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 
 [[package]]
 name = "xtask"
-version = "5.0.0-beta.1"
+version = "5.0.0-beta.2"
 dependencies = [
  "anyhow",
  "clap",

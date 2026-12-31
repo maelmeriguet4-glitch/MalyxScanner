@@ -7,11 +7,11 @@ GitHub makes the files, so nobody has to trust the computer of one person:
 2. Push a tag with the same version:
 
    ```bash
-   git tag v5.0.0-beta.1 origin/main
+   git tag v5.0.0-beta.2 origin/main
    ```
 
    ```bash
-   git push origin v5.0.0-beta.1
+   git push origin v5.0.0-beta.2
    ```
 
 3. After about half an hour, a draft appears on the releases page, with the packages and
