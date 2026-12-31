@@ -13,4 +13,10 @@ The table that decodes `.vbe` and `.jse` files was made from the one of scrdec
 (https://github.com/disjukr/scrdec), by JongChan Choi, licensed under the Zlib
 License.
 
+The list of known malware in the updates is made from EMBER2024
+(https://huggingface.co/datasets/joyce8/EMBER2024), by Robert J. Joyce, Gideon
+Miller, Phil Roth, Richard Zak, Elliott Zaresky-Williams, Hyrum Anderson, Edward
+Raff and James Holt, licensed under the Apache License, Version 2.0. Only the
+SHA-256 and the family of a part of its files are kept.
+
 No third-party detection rule is included in this repository.
