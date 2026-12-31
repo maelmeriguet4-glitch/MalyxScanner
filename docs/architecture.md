@@ -82,8 +82,8 @@ the user. Windows keeps it, with an empty folder, after the scan.
 ## What happens inside archives
 
 ZIP and the formats based on it (new Office documents, OpenDocument, JAR, APK), 7z, TAR,
-gzip, bzip2, XZ, Zstandard, Debian packages and static libraries are opened, also when
-they are inside each other.
+gzip, bzip2, XZ, Zstandard, ASAR (the scripts of Electron programs), Debian packages and
+static libraries are opened, also when they are inside each other.
 
 - Everything happens in the isolated process and in memory. Nothing is written to disk,
   so an archive cannot place a file anywhere.
@@ -161,7 +161,7 @@ file has the fingerprint of a known malware, it is that malware, so this is a pr
   variants, which are the work of the rules.
 - A line that is not a fingerprint stops the program before the first scan.
 
-The program comes without a list: the updates will bring it. `--known FILE` adds yours: a
+The program comes without a list: `malyx update` brings it. `--known FILE` adds yours: a
 text with one SHA-256 per line, that a name can follow.
 
 ## Where trust comes from
@@ -182,8 +182,10 @@ text with one SHA-256 per line, that a name can follow.
 
 ## Known limits of this preview
 
-- **Very few rules, and no list of known malware.** Most malware is not recognised. Both
-  will come with updates, once the first one is published.
+- **Very few rules, and a list that stops in December 2024.** Most malware is not
+  recognised.
+- An ASAR archive can leave some files next to it, in a folder whose name ends in
+  `.unpacked`. They are only scanned if this folder is.
 - A file that takes control of the worker cannot reach the computer, but it can
   lie about itself and about the files scanned after it by the same worker.
 - Signatures are read by Windows itself, outside the isolated process. Malyx stays

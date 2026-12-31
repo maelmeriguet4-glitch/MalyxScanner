@@ -8,6 +8,7 @@
 //! - memory, time and size are limited by a [`Budget`] shared by all levels.
 
 mod ar;
+mod asar;
 mod cfb;
 mod office;
 mod one_note;
@@ -164,6 +165,8 @@ pub enum Container {
     Tar,
     /// Static libraries and Debian packages.
     Ar,
+    /// Scripts of Electron programs.
+    Asar,
     /// One compressed file, or one compressed TAR.
     Gzip,
     /// Same as `Gzip`.
@@ -197,7 +200,10 @@ impl Container {
         let mut all = Vec::from_iter(first);
         // The other formats are read until the end of the file, and complain
         // about what does not belong to them.
-        let has_an_end = matches!(first, Some(Self::SevenZip | Self::Compound | Self::Pdf));
+        let has_an_end = matches!(
+            first,
+            Some(Self::SevenZip | Self::Asar | Self::Compound | Self::Pdf)
+        );
         if first.is_none() || has_an_end {
             if zip::has_end(bytes) {
                 all.push(Self::ZipAtEnd);
@@ -239,6 +245,8 @@ impl Container {
             Some(Self::Bzip2)
         } else if stream::is_tar(bytes) {
             Some(Self::Tar)
+        } else if asar::is_asar(bytes) {
+            Some(Self::Asar)
         } else if pdf::is_pdf(bytes) {
             Some(Self::Pdf)
         } else {
@@ -256,6 +264,7 @@ impl Container {
             Self::SevenZip => seven_zip::open(bytes, budget, visitor),
             Self::SevenZipAt(position) => seven_zip::open(&bytes[position..], budget, visitor),
             Self::Ar => ar::open(bytes, budget, visitor),
+            Self::Asar => asar::open(bytes, budget, visitor),
             Self::Compound => cfb::open(bytes, budget, visitor),
             Self::Rtf => rtf::open(bytes, budget, visitor),
             Self::OneNote => one_note::open(bytes, budget, visitor),

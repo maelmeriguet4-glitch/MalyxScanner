@@ -1,0 +1,58 @@
+# Uses the last published update like anybody does, and looks for false alarms.
+# The other checks only use what is in this repository.
+name: Published update
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "43 4 * * 3"
+  pull_request:
+    paths: [.github/workflows/published-update.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  false-alarms:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --locked --bin malyx
+      - name: Download and install the update
+        run: |
+          ./target/release/malyx update
+          # Otherwise, the next step would check nothing.
+          ./target/release/malyx scan LICENSE | grep "Known malware loaded"
+      - name: False alarms
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            wanted=('C:\Windows\System32' 'C:\Windows\SysWOW64' 'C:\Program Files\7-Zip'
+              'C:\Program Files\Git' 'C:\Program Files\Google' 'C:\Program Files\Mozilla Firefox'
+              'C:\Program Files\nodejs' 'C:\Program Files\PowerShell')
+          else
+            wanted=(/usr/bin /usr/lib /usr/share /opt/google /opt/microsoft)
+          fi
+          folders=()
+          for folder in "${wanted[@]}"; do
+            if [ -d "$folder" ]; then folders+=("$folder"); fi
+          done
+          echo "### Published update on ${{ matrix.os }}" >> "$GITHUB_STEP_SUMMARY"
+          cargo xtask check-corpus "${folders[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
