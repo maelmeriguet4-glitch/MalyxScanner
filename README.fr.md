@@ -65,9 +65,28 @@ dans vos téléchargements est analysé en arrière-plan, même quand la fenêtr
 fichiers malveillants vont tout seuls en quarantaine, et la fenêtre s'ouvre pour vous
 prévenir.
 
-## Essayer
+## Installer
 
-Il n'y a pas encore de téléchargement. Avec [Rust](https://rustup.rs) installé :
+Prenez la dernière 4.0 sur la
+[page des versions](https://github.com/maelmeriguet4-glitch/MalyxScanner/releases) :
+
+| Système | Fichier |
+|---|---|
+| Windows 10 et 11 | `malyx-…-windows-setup.exe` |
+| Fedora, openSUSE | `malyx-….x86_64.rpm` |
+| Debian 12, Ubuntu 22.04, Mint 21 et plus récents | `malyx_…_amd64.deb` |
+| Autre Linux | `malyx-…-linux-x86_64.tar.gz`, à extraire où vous voulez |
+
+Ouvrez ensuite **Malyx** depuis le menu de votre ordinateur. Les paquets apportent aussi la
+commande `malyx`. Sous Windows, elle est dans `%LOCALAPPDATA%\Programs\Malyx`.
+
+Windows prévient que l'éditeur est inconnu : signer un programme coûte de l'argent, et le
+projet n'en a pas. « Informations complémentaires », puis « Exécuter quand même » l'ouvre. Le
+fichier `SHA256SUMS` permet de vérifier un téléchargement.
+
+## Le compiler vous-même
+
+Avec [Rust](https://rustup.rs) installé :
 
 ```bash
 git clone https://github.com/maelmeriguet4-glitch/MalyxScanner
@@ -152,7 +171,7 @@ seulement à vérifier n'est jamais déplacé sans vous, ni les fichiers du syst
 | 0 | Nouvelle base, verdicts honnêtes, mémoire mesurée | Fait |
 | 1 | 4.0 alpha : premières règles, analyse isolée, signatures Windows | Fait |
 | 2 | 4.0 bêta : archives, Office, PDF, scripts, mises à jour signées, première liste de malwares | Fait |
-| 3 | 4.0 : application, dossiers surveillés, quarantaine | |
+| 3 | 4.0 : application, dossiers surveillés, quarantaine | Fait |
 | 4 | 5.0 : blocage avant exécution, sans pilote noyau | |
 | 5 | 6.0 : antivirus complet, si le projet réunit assez de mainteneurs | |
 
@@ -163,6 +182,7 @@ Jusqu'au palier 5, Malyx complète votre antivirus, il ne le remplace pas.
 - [Contribuer](CONTRIBUTING.md) : une règle, c'est un fichier et deux tests
 - [Architecture](docs/architecture.md)
 - [Mises à jour](docs/updates.md)
+- [Publier une version](docs/releases.md)
 - [Signaler une faille](SECURITY.md)
 
 Ces documents sont en anglais, mais les tickets en français sont les bienvenus.

@@ -60,9 +60,11 @@ fn command(program: &Path) -> io::Result<String> {
     let program = program.to_str().filter(|path| !path.contains('\n'));
     let program =
         program.ok_or_else(|| io::Error::other("the path of the program is not a text"))?;
+    // With `TryExec`, nothing starts once the program is removed.
     Ok(format!(
         "[Desktop Entry]\nType=Application\nName={NAME}\nComment=Scans the files that arrive in \
-         your folders\nExec={} {ARGUMENT}\nX-GNOME-Autostart-enabled=true\n",
+         your folders\nTryExec={}\nExec={} {ARGUMENT}\nX-GNOME-Autostart-enabled=true\n",
+        program.replace('\\', r"\\"),
         desktop::quoted(program)
     ))
 }
@@ -113,6 +115,7 @@ mod tests {
             text.contains("\nExec=\"/opt/malyx-app\" background\n"),
             "{text}"
         );
+        assert!(text.contains("\nTryExec=/opt/malyx-app\n"), "{text}");
         assert!(command(Path::new("/opt/a\nExec=other")).is_err());
     }
 }

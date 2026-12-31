@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Malyx
+GenericName=File scanner
+GenericName[fr]=Analyseur de fichiers
+Comment=Scan files, and see why they are suspicious
+Comment[fr]=Analyser des fichiers, et savoir pourquoi ils sont suspects
+Exec=malyx-app %F
+Icon=malyx
+Terminal=false
+Categories=System;Security;
+Keywords=antivirus;malware;scan;
+Keywords[fr]=antivirus;malware;virus;analyse;
+StartupWMClass=malyx-app

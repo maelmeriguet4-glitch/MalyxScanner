@@ -2376,7 +2376,7 @@ checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
 name = "malyx-app"
-version = "4.0.0-alpha.0"
+version = "4.0.0-beta.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2392,12 +2392,13 @@ dependencies = [
  "softbuffer",
  "tempfile",
  "winit",
+ "winresource",
  "x11rb",
 ]
 
 [[package]]
 name = "malyx-cli"
-version = "4.0.0-alpha.0"
+version = "4.0.0-beta.1"
 dependencies = [
  "anyhow",
  "cfb",
@@ -2417,7 +2418,7 @@ dependencies = [
 
 [[package]]
 name = "malyx-core"
-version = "4.0.0-alpha.0"
+version = "4.0.0-beta.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2425,7 +2426,7 @@ dependencies = [
 
 [[package]]
 name = "malyx-formats"
-version = "4.0.0-alpha.0"
+version = "4.0.0-beta.1"
 dependencies = [
  "aes",
  "aho-corasick",
@@ -2449,14 +2450,14 @@ dependencies = [
 
 [[package]]
 name = "malyx-known"
-version = "4.0.0-alpha.0"
+version = "4.0.0-beta.1"
 dependencies = [
  "thiserror 2.0.27",
 ]
 
 [[package]]
 name = "malyx-rules"
-version = "4.0.0-alpha.0"
+version = "4.0.0-beta.1"
 dependencies = [
  "malyx-core",
  "miniz_oxide",
@@ -2469,7 +2470,7 @@ dependencies = [
 
 [[package]]
 name = "malyx-service"
-version = "4.0.0-alpha.0"
+version = "4.0.0-beta.1"
 dependencies = [
  "malyx-core",
  "malyx-rules",
@@ -2486,7 +2487,7 @@ dependencies = [
 
 [[package]]
 name = "malyx-sys"
-version = "4.0.0-alpha.0"
+version = "4.0.0-beta.1"
 dependencies = [
  "landlock",
  "libc",
@@ -2501,7 +2502,7 @@ dependencies = [
 
 [[package]]
 name = "malyx-update"
-version = "4.0.0-alpha.0"
+version = "4.0.0-beta.1"
 dependencies = [
  "malyx-known",
  "malyx-rules",
@@ -2516,7 +2517,7 @@ dependencies = [
 
 [[package]]
 name = "malyx-worker"
-version = "4.0.0-alpha.0"
+version = "4.0.0-beta.1"
 dependencies = [
  "malyx-core",
  "malyx-formats",
@@ -5330,6 +5331,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "winresource"
+version = "0.1.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2bc6d36480b829272a5bdabf08e6dca8004761c1da7e35efef800540c66221b"
+dependencies = [
+ "version_check",
+]
+
+[[package]]
 name = "wnaf"
 version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5426,7 +5436,7 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 
 [[package]]
 name = "xtask"
-version = "4.0.0-alpha.0"
+version = "4.0.0-beta.1"
 dependencies = [
  "anyhow",
  "clap",

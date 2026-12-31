@@ -207,6 +207,9 @@ The program `malyx-app` runs as up to three kinds of processes:
 - When the protection is turned on, Malyx starts with the computer: `Run` key of the user on
   Windows, `~/.config/autostart` on Linux. Turning it off removes this. The rights of an
   administrator are never needed.
+- An installer asks both processes to stop with `malyx-app pause`, and starts the watch again
+  with `malyx-app resume`. On Linux, a package replaces a program that runs: the watch notices
+  it and gives way to the new version.
 - Tests click in every page without a screen. Others open the real window, drop a file in it
   and close it. CI runs them on both systems.
 - On Linux, the window goes through X11, or XWayland. Files are chosen with `zenity` or
