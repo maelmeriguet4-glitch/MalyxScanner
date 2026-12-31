@@ -622,21 +622,23 @@ fn a_file_that_leaves_before_its_scan_is_not_held_for_ever() {
 fn programs_come_first() {
     let place = Place::new();
     let other = tempfile::tempdir().unwrap();
-    let names = ["a.txt", "b.txt", "c.EXE", "d.txt", "e.dll"];
-    for name in names {
+    // Enough of them for the last ones to be seen well after the first ones.
+    let mut names: Vec<_> = (0..2000).map(|number| format!("{number}.txt")).collect();
+    names.extend(["c.EXE".to_owned(), "e.dll".to_owned()]);
+    for name in &names {
         fs::write(other.path().join(name), name).unwrap();
     }
     let (_watch, events) = place.watch();
     fs::rename(other.path(), place.path("all")).unwrap();
     let mut order = vec![];
-    while order.len() < names.len() {
+    while order.len() < 3 {
         match events.recv_timeout(LONG).unwrap() {
             Event::Scanned { report, .. } => order.push(report.path().to_owned()),
             other => panic!("{other:?}"),
         }
     }
-    let is_first = |path: &PathBuf| is_program(path);
-    assert!(order[..2].iter().all(is_first), "{order:?}");
+    let programs: Vec<_> = order.iter().map(|path| is_program(path)).collect();
+    assert_eq!(programs, [true, true, false], "{order:?}");
     fs::create_dir(other.path()).unwrap();
 }
 

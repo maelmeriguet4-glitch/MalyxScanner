@@ -270,7 +270,9 @@ struct Pending {
     first: Instant,
     /// Last time the state changed.
     changed: Instant,
-    next: Instant,
+    /// `None` if it just arrived. All those that arrive together get the same time,
+    /// so that programs can come first.
+    next: Option<Instant>,
 }
 
 /// A file to scan.
@@ -343,10 +345,12 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
             let save = saved.map(|saved| saved + self.pace.save);
             [Some(folder.next_check), save].into_iter().flatten()
         });
-        let next = self.pending.values().map(|file| file.next).chain(folders);
-        next.min().map_or(COMPARE_LIMIT, |next| {
-            next.saturating_duration_since(Instant::now())
-        })
+        let now = Instant::now();
+        let files = self.pending.values().map(|file| file.next.unwrap_or(now));
+        files
+            .chain(folders)
+            .min()
+            .map_or(COMPARE_LIMIT, |next| next.saturating_duration_since(now))
     }
 
     fn set_folders(&mut self, folders: Vec<PathBuf>) {
@@ -615,13 +619,12 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
             system.number(&path)
         });
         let now = Instant::now();
-        let next = now + self.pace.quiet;
         let file = self.pending.entry(path).or_insert(Pending {
             state,
             number,
             first: now,
             changed: now,
-            next,
+            next: None,
         });
         if file.state != state {
             file.state = state;
@@ -636,7 +639,7 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
         let (programs, ready) = (&mut self.programs, &mut self.ready);
         let mut gone = vec![];
         self.pending.retain(|path, file| {
-            if file.next > now {
+            if *file.next.get_or_insert(now + pace.quiet) > now {
                 return true;
             }
             let Some(state) = look(path) else {
@@ -667,7 +670,8 @@ impl<S: FnMut(&Path) -> Report, T: FnMut(Event)> Watcher<S, T> {
                 return false;
             }
             // Less and less often, for the long downloads.
-            file.next = now + (pace.quiet + (now - file.first) / 10).min(pace.check);
+            let wait = (pace.quiet + (now - file.first) / 10).min(pace.check);
+            file.next = Some(now + wait);
             true
         });
         for (path, number) in gone {
