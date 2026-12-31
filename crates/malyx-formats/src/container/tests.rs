@@ -167,6 +167,28 @@ fn ar_header(name: &str, size: usize) -> Vec<u8> {
     format!("{name:<16}{:<12}{:<6}{:<6}{:<8}{size:<10}`\n", 0, 0, 0, 644).into_bytes()
 }
 
+/// Same as the official tool: a list, and contents one after the other.
+fn asar(list: &str, contents: &[u8]) -> Vec<u8> {
+    let padded = list.len().next_multiple_of(4);
+    let numbers = [4, padded + 8, padded + 4, list.len()];
+    let mut bytes: Vec<u8> = numbers
+        .iter()
+        .flat_map(|number| (*number as u32).to_le_bytes())
+        .collect();
+    bytes.extend(list.as_bytes());
+    bytes.resize(16 + padded, 0);
+    bytes.extend(contents);
+    bytes
+}
+
+const ASAR: &str = r#"{"files":{
+    "main.js":{"size":3,"integrity":{"algorithm":"SHA256","blocks":["00"]},"offset":"0"},
+    "node_modules":{"files":{
+        "a":{"files":{"caf\u00e9.js":{"offset":"3","size":4},"empty":{"size":0,"offset":"7"}}},
+        "link":{"link":"node_modules/a"},
+        "native.node":{"size":9000,"unpacked":true}}},
+    "last":{"size":2,"offset":"7","executable":true}}}"#;
+
 pub(super) fn damaged_gaps(seen: &Seen) -> usize {
     let gaps = seen.gaps.iter();
     gaps.filter(|(_, gap)| matches!(gap, Gap::Damaged { .. }))
@@ -240,6 +262,76 @@ fn ar_files_are_opened() {
     ar.truncate(ar.len() - 8);
     let seen = open(&ar);
     assert_eq!((seen.files.len(), damaged_gaps(&seen)), (3, 1));
+}
+
+#[test]
+fn electron_archives_are_opened() {
+    let bytes = asar(ASAR, b"onefourxy");
+    let name = |name: &str, content: &[u8]| (name.to_owned(), content.to_vec());
+    let expected = [
+        name("main.js", b"one"),
+        name("node_modules/a/caf\u{e9}.js", b"four"),
+        name("node_modules/a/empty", b""),
+        name("last", b"xy"),
+    ];
+    assert_eq!(files(&bytes), expected);
+
+    let seen = open(&bytes[..bytes.len() - 1]);
+    let gap = seen.gaps[0].0.as_deref();
+    assert_eq!((seen.files.len(), damaged_gaps(&seen)), (4, 1));
+    assert_eq!(gap, Some("last"));
+
+    // The files before the damage are given.
+    let seen = open(&asar(&ASAR[..ASAR.len() - 30], b"onefourxy"));
+    assert_eq!((seen.files.len(), damaged_gaps(&seen)), (3, 1));
+}
+
+#[test]
+fn an_electron_archive_can_lie_about_its_files() {
+    for list in [
+        r#"{"files":{"a":{"size":1,"offset":"-1"}}}"#,
+        r#"{"files":{"a":{"offset":"0"}}}"#,
+        r#"{"files":{"a":{"size":1,"offset":"18446744073709551615"}}}"#,
+        r#"{"files":{"a":{"size":18446744073709551615,"offset":"0"}}}"#,
+        r#"{"files":{"a":{"size":-1,"offset":"0"}}}"#,
+        r#"{"files":["a"]}"#,
+        "nothing",
+    ] {
+        let seen = open(&asar(list, b"abc"));
+        assert_eq!(damaged_gaps(&seen), 1, "{list}");
+    }
+    let folders = r#"{"files":{"a":"#.repeat(200_000);
+    assert_eq!(damaged_gaps(&open(&asar(&folders, b""))), 1);
+
+    let long = format!(r#"{{"files":{{"{}":{{}}}}}}"#, "a".repeat(20 << 20));
+    assert_eq!(open(&asar(&long, b"")).gaps, [(None, Gap::TooMuchContent)]);
+
+    // The same megabyte, as many times as the attacker wants.
+    let entry = |number| format!(r#""{number}":{{"size":1048576,"offset":"0"}}"#);
+    let entries: Vec<_> = (0..5000).map(entry).collect();
+    let list = format!(r#"{{"files":{{{}}}}}"#, entries.join(","));
+    let bytes = asar(&list, &vec![0; 1 << 20]);
+    let budget = Budget::new(LIMIT);
+    let mut count = Count(0);
+    Container::Asar.open(&bytes, &budget, &mut count);
+    assert_eq!(count.0, 4096);
+    assert_eq!(budget.exhausted(), Some(Gap::TooMuchContent));
+}
+
+struct Count(usize);
+
+impl Visitor for Count {
+    fn file(&mut self, _: &str, _: &[u8]) {
+        self.0 += 1;
+    }
+
+    fn part(&mut self, _: &str, _: &[u8]) {}
+
+    fn decoded(&mut self, _: &str, _: &[u8]) {}
+
+    fn evidence(&mut self, _: Evidence) {}
+
+    fn gap(&mut self, _: Option<&str>, _: Gap) {}
 }
 
 /// Programs only show the last archive, or only the first one.
@@ -556,6 +648,7 @@ fn damaged_containers_never_stop_the_program() {
         seven_zip(list),
         tar_of(list),
         ar,
+        asar(ASAR, b"onefourxy"),
         gz(b"some content"),
         bz2(b"some content"),
         xz(&tar_of(list)),

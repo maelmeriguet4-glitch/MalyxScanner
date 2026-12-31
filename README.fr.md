@@ -14,9 +14,9 @@
 
 > [!IMPORTANT]
 > **Ceci est un premier aperçu. Il ne protège pas votre ordinateur.** Ses 28 règles
-> reconnaissent trois familles de malwares et quelques comportements suspects, loin des
-> millions que connaît un antivirus. Gardez Microsoft Defender ou votre antivirus
-> habituel.
+> reconnaissent trois familles de malwares et quelques comportements suspects. Sa première
+> liste contient 846 017 fichiers malveillants, tous d'avant 2025. C'est loin de ce que
+> connaît un antivirus : gardez Microsoft Defender ou le vôtre.
 
 ## Ce qui le distingue
 
@@ -38,6 +38,7 @@ l'instant :
 - **Jamais « sain ».** Si quelque chose a été sauté, la réponse est « incomplet ».
 - **Regarde dans les archives.** ZIP, 7z, TAR, gzip, bzip2, XZ, Zstandard et les formats
   qui en dérivent, même les unes dans les autres, et sans rien écrire sur le disque.
+  L'`app.asar` des applications Electron, comme Discord, est ouvert aussi.
 - **Regarde dans les documents.** Les macros et les fichiers joints de Word, Excel et
   PowerPoint, les scripts des PDF, les objets cachés dans les RTF, et les fichiers ajoutés
   aux pages OneNote.
@@ -54,7 +55,7 @@ l'instant :
   fichier.
 - **Mises à jour signées.** Les nouvelles règles et les malwares connus ne peuvent venir que
   du projet. Une mise à jour modifiée ou plus ancienne est refusée
-  ([comment](docs/updates.md)). La première n'est pas encore publiée.
+  ([comment](docs/updates.md)).
 
 ## Essayer
 
@@ -67,6 +68,14 @@ git clone https://github.com/maelmeriguet4-glitch/MalyxScanner
 ```bash
 cd MalyxScanner
 ```
+
+Télécharger les malwares connus :
+
+```bash
+cargo run --release --bin malyx -- update
+```
+
+Analyser un fichier ou un dossier :
 
 ```bash
 cargo run --release --bin malyx -- scan CHEMIN
@@ -98,7 +107,7 @@ depuis.
 |---|---|---|
 | 0 | Nouvelle base, verdicts honnêtes, mémoire mesurée | Fait |
 | 1 | 4.0 alpha : premières règles, analyse isolée, signatures Windows | Fait |
-| 2 | 4.0 bêta : archives, Office, PDF, scripts, empreintes de malwares et mises à jour signées (fait), première liste de malwares | En cours |
+| 2 | 4.0 bêta : archives, Office, PDF, scripts, mises à jour signées, première liste de malwares | Fait |
 | 3 | 4.0 : application, dossiers surveillés, quarantaine | |
 | 4 | 5.0 : blocage avant exécution, sans pilote noyau | |
 | 5 | 6.0 : antivirus complet, si le projet réunit assez de mainteneurs | |

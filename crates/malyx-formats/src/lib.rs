@@ -41,12 +41,17 @@ pub fn detect<R: Read + Seek>(mut reader: R) -> io::Result<FileType> {
     let mut magic = Vec::with_capacity(16);
     reader.seek(SeekFrom::Start(0))?;
     reader.by_ref().take(16).read_to_end(&mut magic)?;
-    if Container::at_start(&magic) == Some(Container::OneNote) {
-        // The library does not know this format.
+    // The library does not know these formats.
+    let unknown = match Container::at_start(&magic) {
+        Some(Container::OneNote) => Some(("Microsoft OneNote", "application/onenote", "one")),
+        Some(Container::Asar) => Some(("Electron Archive", "application/x-asar", "asar")),
+        _ => None,
+    };
+    if let Some((name, media_type, extension)) = unknown {
         return Ok(FileType {
-            name: "Microsoft OneNote".to_owned(),
-            media_type: "application/onenote".to_owned(),
-            extension: "one".to_owned(),
+            name: name.to_owned(),
+            media_type: media_type.to_owned(),
+            extension: extension.to_owned(),
             executable: false,
             container: true,
         });
@@ -98,6 +103,8 @@ pub fn suspicious_name(path: &Path, real: Option<&FileType>) -> Vec<Evidence> {
         && real.executable
         && HARMLESS_EXTENSIONS.contains(&last)
         && last != visible
+        // Fedora has `/usr/bin/whois.md`, with the initials of its author.
+        && !(last == "md" && real.extension == "elf")
     {
         found.push(hint(
             "malyx/disguised-program",
@@ -224,6 +231,28 @@ mod tests {
     fn regression_03_also_covers_linux_programs() {
         let real = detect_bytes(b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x03\0\x3e\0");
         assert_eq!(names("photo.jpg", &real), ["malyx/disguised-program"]);
+    }
+
+    #[test]
+    fn electron_archives_have_a_name() {
+        let start = b"\x04\0\0\0\x18\0\0\0\x14\0\0\0\x0e\0\0\0{\"files\":{}}  ";
+        let real = detect_bytes(start);
+        assert_eq!(
+            (real.name.as_str(), real.container),
+            ("Electron Archive", true)
+        );
+        // Only close to it.
+        let mut other = start.to_vec();
+        other[8] = 0x15;
+        assert!(!detect_bytes(&other).container);
+    }
+
+    #[test]
+    fn initials_of_an_author_are_not_a_disguise() {
+        let elf = detect_bytes(b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x03\0\x3e\0");
+        assert!(names("whois.md", &elf).is_empty());
+        let windows = detect_bytes(&pe());
+        assert_eq!(names("readme.md", &windows), ["malyx/disguised-program"]);
     }
 
     #[test]

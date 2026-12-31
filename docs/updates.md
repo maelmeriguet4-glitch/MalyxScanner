@@ -28,7 +28,7 @@ nothing about the computer, the user or the files.
 
 ## For the maintainer
 
-**State on 31 December 2026: Malyx knows the first key, and no update is published yet.**
+**State on 31 December 2026: the first update is published, with 846,017 known malware.**
 The tests use another key, which is public, and that a normal build does not know: CI checks
 it.
 
@@ -74,6 +74,8 @@ kept elsewhere, lets updates continue.
 5. Publish `malyx.update` in the release named `detections`, in place of the previous file.
    The first time, create this release with the tag `detections`, and mark it as a
    pre-release so that nobody takes it for a version of the program.
+6. In the Actions tab of GitHub, start "Published update". It downloads the update as anybody
+   does, and looks for false alarms on Windows and Linux. It also runs every week.
 
 ### The list
 

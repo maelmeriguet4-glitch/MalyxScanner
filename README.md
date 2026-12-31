@@ -13,8 +13,9 @@
 
 > [!IMPORTANT]
 > **This is an early preview. It does not protect your computer.** Its 28 rules
-> recognise three malware families and some suspicious behaviours, far from the
-> millions that an antivirus knows. Keep Microsoft Defender or your usual antivirus.
+> recognise three malware families and some suspicious behaviours. Its first list holds
+> 846,017 malicious files, all from before 2025. This is far from what an antivirus knows:
+> keep Microsoft Defender or your usual one.
 
 ## What makes it different
 
@@ -43,7 +44,8 @@ NEEDS REVIEW    Downloads/photo.jpg
 - **Never "clean".** If anything was skipped, the answer is "incomplete", and it says
   why.
 - **Looks inside archives.** ZIP, 7z, TAR, gzip, bzip2, XZ, Zstandard and what is based
-  on them, also inside each other, and without writing anything to disk.
+  on them, also inside each other, and without writing anything to disk. The
+  `app.asar` of Electron programs, such as Discord, is opened too.
 - **Looks inside documents.** The macros and attached files of Word, Excel and
   PowerPoint, the scripts of PDF files, the objects hidden in RTF, and the files added
   to OneNote pages.
@@ -58,7 +60,7 @@ NEEDS REVIEW    Downloads/photo.jpg
 - **Private.** Everything happens on your computer, and nothing about you or your files is
   ever sent. Only `malyx update` uses the network, to download one file.
 - **Signed updates.** New rules and known malware can only come from the project. A modified
-  or older update is refused ([how](docs/updates.md)). The first one is not published yet.
+  or older update is refused ([how](docs/updates.md)).
 
 ## Try it
 
@@ -71,6 +73,14 @@ git clone https://github.com/maelmeriguet4-glitch/MalyxScanner
 ```bash
 cd MalyxScanner
 ```
+
+Download the known malware:
+
+```bash
+cargo run --release --bin malyx -- update
+```
+
+Scan a file or a folder:
 
 ```bash
 cargo run --release --bin malyx -- scan PATH
@@ -102,7 +112,7 @@ since.
 |---|---|---|
 | 0 | New foundation, honest verdicts, memory measured | Done |
 | 1 | 4.0 alpha: first rules, isolated scan process, Windows signatures | Done |
-| 2 | 4.0 beta: archives, Office, PDF, scripts, known malware fingerprints and signed updates (done), first list of known malware | In progress |
+| 2 | 4.0 beta: archives, Office, PDF, scripts, signed updates, first list of known malware | Done |
 | 3 | 4.0: application, watched folders, quarantine | |
 | 4 | 5.0: blocking before execution, without a kernel driver | |
 | 5 | 6.0: full antivirus, if the project gathers enough maintainers | |
